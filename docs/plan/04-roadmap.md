@@ -1,0 +1,158 @@
+# 04 Roadmap
+
+Effort figures are rough estimates for one developer working with an AI assistant, not measurements.
+
+## Test strategy (all phases)
+
+- **Unit tests (Catch2, `tests/aislicer/`).** Upstream uses Catch2 (`tests/CATCH2.md`). Tested without
+  a GUI: settings schema generation (every `print_config_def` option produces a valid schema, round
+  trip of every default value through the schema and `set_deserialize_strict`), registry and
+  `rpc.describe`, JSON-RPC framing, auth (token, peer UID), path allowlist, prompt rule matching,
+  dispatcher queueing and timeouts (with a fake UI loop).
+- **GUI integration tests (`tests/aislicer/gui/`).** A wxApp test harness under Xvfb that runs
+  actions directly on the UI thread against a real Plater: import, settings, slice, export.
+- **End-to-end (pytest, `tests/aislicer-e2e/`).** Starts a real AISlicer under `xvfb-run` with
+  `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a test path allowlist, connects through the stdio adapter
+  with the official SDK client, and drives scenarios. Fixtures: a calibration cube STL, a STEP part, a
+  multi-plate 3MF, a 3MF with custom G-code (to test the safety prompt).
+- **Oracle tests.** Slice the same input with the upstream CLI (`--slice`, same presets) and through
+  MCP; compare G-code statistics (layer count, filament length within tolerance). Protects against the
+  MCP path silently using different settings.
+- **Golden images.** Rendered PNGs compared with a perceptual threshold (Mesa llvmpipe is
+  deterministic enough on one CI image; goldens are per GL renderer).
+- **Upstream suite.** `ctest` for upstream tests must stay green after every sync (`CLAUDE.md`:
+  `ctest --test-dir ./tests/libslic3r`, `fff_print`).
+
+## M0: repository, build, rebrand, spikes (about 1 week)
+
+Work:
+1. Repo setup exactly as in 07-repo-and-branding.md (after your confirmation): private
+   `AISlicer` repo, `upstream` remote, Actions disabled before first push, `main` pushed with tags.
+2. Dependency and app build on this machine with `build_linux.sh -u`, then `-dsr` and `-st`
+   (06-build-ci.md).
+3. Rebrand commits (07-repo-and-branding.md): app name/key, data directory, D-Bus instance names,
+   binary name, desktop file, icon, About credits, translations still load.
+4. Spikes, each producing a short note in `docs/plan/spikes/`:
+   - `wxModalDialogHook` fires for Orca's `MsgDialog`, GTK message and file dialogs in the pinned wx,
+     and the STEP mesh dialog (`Plater.cpp:10071`) yields its constructor defaults when skipped.
+   - FBO capture of the G-code preview canvas under Xvfb (Mesa llvmpipe) produces a correct image.
+   - `Plater::load_files` with every prompt answered by the hook loads STL, STEP, OBJ and 3MF.
+   - G-code header and Moonraker metadata detection (07-repo-and-branding.md).
+
+Acceptance:
+- `gh repo view <you>/AISlicer` shows private; `git remote -v` shows `origin` and `upstream`.
+- AISlicer starts on Linux, title bar and About show AISlicer with credits; it creates
+  `~/.config/AISlicer/` and leaves `~/.config/OrcaSlicer/` untouched (checked by checksum of the
+  directory before and after).
+- With OrcaSlicer already running, starting AISlicer opens a second, separate AISlicer window.
+- German UI still translated (translations load under the new key).
+- Upstream `ctest` passes.
+- All four spikes have a written result.
+
+## M1: thin vertical slice (about 2 to 3 weeks)
+
+Scope: `src/aislicer/` skeleton (registry, dispatcher, AutomationScope with the prompt hook,
+RpcServer on the chosen transport, EventHub), the adapter in `tools/aislicer-mcp/` (if option b), and
+these tools: `app.info`, `model.import`, `settings.search`, `settings.describe`, `settings.get`,
+`settings.set` (preset scope), `slice.start`, `slice.status`, `slice.wait`, `slice.result`,
+`export.gcode`, `render.model` (presets only), `render.preview`.
+
+Acceptance:
+- Claude Code configured with the adapter lists the tools, and the scenario "import
+  `cube.stl`, set `layer_height` to 0.28 and `sparse_infill_density` to 15%, slice, export to
+  `~/AISlicer/out/cube.gcode`, render the preview of layers 1 to 10 from the top" completes with no
+  dialog shown. (Setting keys to be confirmed against `print_config_def` when the test is written.)
+- The exported G-code has `; layer_height = 0.28` in its config block and the same layer count as
+  the CLI oracle.
+- The GUI shows the same state as the agent: the settings tab displays 0.28 and is marked dirty; the
+  object is in the object list; undo history shows `AI: model.import`.
+- Unknown key and out-of-range value return `INVALID_ARGUMENT` with Orca's message; nothing is
+  partially applied.
+- Wrong token or another UID is refused; with option b there is no TCP listener (`ss -ltnp` shows
+  nothing for AISlicer).
+- E2E suite for this scenario passes 20 runs in a row under Xvfb.
+
+## M2: project, model and presets (about 3 weeks)
+
+Tools: `project.*`, `model.*` except cut, `presets.*`, `filaments.*`, `settings.set` with object, part
+and height-range scope, `settings.reset`, `settings.dirty`, `project.undo/redo/history`, MCP resource
+`aislicer://project/state` with change notifications.
+
+Acceptance:
+- Every tool has a GUI-integration test asserting the Model and the object list after the call.
+- One tool call equals one undo step for every mutating model tool (test: call, undo, compare the
+  serialized model with the state before), including the job-based tools (arrange, orient, fill plate)
+  whose snapshot is taken by the job.
+- `presets.select` with unsaved edits and `on_unsaved: fail` returns `CONFLICT` and changes nothing;
+  `transfer` and `discard` match the GUI dialog's choices.
+- A 3MF with custom G-code is refused with `CONFIRMATION_REQUIRED` unless trusted, and a human
+  confirmation is shown when trusted.
+
+## M3: plates, slicing and output complete (about 1 to 2 weeks)
+
+Tools: `plates.*`, `slice.start` with `"all"`, `slice.cancel`, `export.3mf`, `export.sliced_3mf`,
+`export.toolpaths_obj`, `render.model` with free cameras and highlights.
+
+Acceptance:
+- Multi-plate 3MF: slice all, per-plate `slice.result`, export of each plate's G-code matches the
+  GUI export byte-for-byte apart from the timestamp line.
+- Cancel during slicing returns within 2 s and leaves the app usable; 100 start/cancel cycles without
+  a hang (deadlock regression test).
+
+## M4: semantic gizmos (about 2 to 3 weeks)
+
+Tools: `paint.*`, `model.cut`, `model.lay_flat`, `render.paint`.
+
+Acceptance:
+- `paint.supports` with `overhang: 45` on a test part produces support only under the painted area
+  (verified by comparing the sliced support volume with and without painting).
+- `paint.color` by height range produces the expected filament change layers in the G-code.
+- Cut by Z plane yields two objects whose heights sum to the original.
+
+## M5: printers (about 1 to 2 weeks, after your printer decision)
+
+Tools: `printer.*` for the chosen hosts (recommendation: Moonraker, OctoPrint, PrusaLink).
+
+Acceptance:
+- Upload to a Moonraker instance (a local Moonraker in Docker with a virtual Klipper, or your
+  printer) succeeds and shows progress.
+- `start: true` shows the confirmation dialog; declining returns `CONFIRMATION_DECLINED` and the file
+  is uploaded but not started; no answer for the timeout is a decline.
+- API keys never appear in any tool output or log line (log scan in the test).
+
+## M6: hardening and extras (ongoing)
+
+- Fuzzing of the JSON-RPC input and schema validation.
+- Text/emboss tools, flatten by face, additional gizmos as needed.
+- Optional: hidden-window mode, palette integration (publishing selected actions into upstream's
+  `ActionRegistry`), the optional TCP listener.
+- First scheduled upstream sync done by the documented procedure, with the conflict count recorded.
+
+## Open questions
+
+Answers to 1 to 3 are needed before M1 starts; 4 to 10 before the phase that uses them.
+
+1. **Transport:** (a) in-process Streamable HTTP, (b) Unix-socket JSON-RPC plus stdio adapter
+   (recommended), or (c) Python plugin inside Orca's interpreter?
+2. **Headless in v1:** is "normal window, Xvfb for tests" acceptable, or do you need a hidden-window
+   mode in v1?
+3. **Action-layer strictness:** option A (shared callee, recommended) or option B (reroute GUI
+   handlers through the registry, larger upstream diff)?
+4. **Printers:** which printer(s) do you own, and which hosts should v1 support? Moonraker/Klipper,
+   OctoPrint, PrusaLink as recommended, or others? Do you have a test printer, or should tests use
+   a simulated Moonraker?
+5. **G-code header:** keep `; generated by OrcaSlicer <version>` for printer-side compatibility
+   (recommended), or brand it as AISlicer?
+6. **Binary name:** `aislicer` (recommended) or `AISlicer`?
+7. **Icon:** do you have an icon, or should M0 use a recoloured placeholder derived from the
+   OrcaSlicer icon (keeping their copyright notice)?
+8. **Which agent clients** must work: Claude Code only, or also Claude Desktop, Cursor, others? This
+   decides whether the optional TCP listener is needed.
+9. **Path allowlist default:** whole home directory minus dot-directories, or a dedicated folder such
+   as `~/AISlicer`?
+10. **CI:** is a self-hosted runner on this machine acceptable (06-build-ci.md)?
+11. **Distribution:** will anyone other than you ever receive a binary? This decides whether the AGPL
+    source-offer setup is needed in M0 (07-repo-and-branding.md).
+12. **Remaining gizmos:** simplify, mesh boolean, measure, assembly, brim ears, SVG, texture
+    displacement and painted modifiers change the project too. Which do you need, and is "after v1"
+    acceptable for the rest (01-feasibility.md)?

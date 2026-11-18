@@ -18,10 +18,16 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 
-use crate::core::{CallError, Core};
+use crate::core::{CallError, Core, Incoming};
 
 /// Adapter-local tool, always listed, so a client that started before AISlicer can connect later.
 pub const STATUS_TOOL: &str = "aislicer_status";
+const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Tool failure as text only: `structuredContent` on an error could violate a tool's output schema.
+fn error_result(payload: Value) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(payload.to_string())])
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -57,7 +63,7 @@ struct Inner {
     /// Set by a `tools.changed` event: re-describe on the next use.
     stale: AtomicBool,
     peer: StdMutex<Option<Peer<RoleServer>>>,
-    events: mpsc::UnboundedSender<(String, Value)>,
+    events: mpsc::UnboundedSender<Incoming>,
 }
 
 #[derive(Clone)]
@@ -85,16 +91,24 @@ impl Adapter {
         if reusable && !self.0.stale.swap(false, Ordering::AcqRel) {
             return Ok(guard.clone().unwrap());
         }
-        let core = match guard.as_ref() {
-            Some(c) if c.core.is_alive() => c.core.clone(),
-            _ => {
-                let token = std::fs::read_to_string(&self.0.cfg.token_file).map_err(|e| {
-                    CallError::Transport(format!("cannot read token file {}: {e}", self.0.cfg.token_file.display()))
-                })?;
-                Core::connect(&self.0.cfg.socket, token.trim(), self.0.events.clone()).await?
-            }
+        let existing = guard.as_ref().filter(|c| c.core.is_alive()).map(|c| c.core.clone());
+        // Bounded: a core that accepts but never answers must not wedge every later call.
+        let handshake = async {
+            let core = match existing {
+                Some(core) => core,
+                None => {
+                    let token = std::fs::read_to_string(&self.0.cfg.token_file).map_err(|e| {
+                        CallError::Transport(format!("cannot read token file {}: {e}", self.0.cfg.token_file.display()))
+                    })?;
+                    Core::connect(&self.0.cfg.socket, token.trim(), self.0.events.clone()).await?
+                }
+            };
+            let described = core.request("rpc.describe", json!({})).await?;
+            Ok::<_, CallError>((core, described))
         };
-        let described = core.request("rpc.describe", json!({})).await?;
+        let (core, described) = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake)
+            .await
+            .map_err(|_| CallError::Transport("AISlicer did not answer the handshake within 10 s".into()))??;
         let (tools, names) = convert_tools(&described);
         let conn = Arc::new(Conn { core, tools, names });
         *guard = Some(conn.clone());
@@ -105,8 +119,17 @@ impl Adapter {
         self.0.peer.lock().unwrap().clone()
     }
 
-    async fn forward_events(self, mut rx: mpsc::UnboundedReceiver<(String, Value)>) {
-        while let Some((method, params)) = rx.recv().await {
+    /// Single consumer of everything the core sends, in wire order: a call's progress
+    /// notifications are handed to the client before its result is released.
+    async fn forward_events(self, mut rx: mpsc::UnboundedReceiver<Incoming>) {
+        while let Some(msg) = rx.recv().await {
+            let (method, params) = match msg {
+                Incoming::Reply { to, reply } => {
+                    let _ = to.send(reply);
+                    continue;
+                }
+                Incoming::Notification { method, params } => (method, params),
+            };
             match method.as_str() {
                 "progress" => {
                     let Some(peer) = self.peer() else { continue };
@@ -146,7 +169,7 @@ impl Adapter {
                 }
                 CallToolResult::structured(json!({"connected": true, "tools": conn.tools.len()}))
             }
-            Err(e) => CallToolResult::structured_error(json!({"connected": false, "error": e.to_string(),
+            Err(e) => error_result(json!({"connected": false, "error": e.to_string(),
                 "hint": "Start AISlicer with MCP enabled (AISLICER_MCP=1), then call aislicer_status again."})),
         }
     }
@@ -191,7 +214,7 @@ impl ServerHandler for Adapter {
         }
         let conn = match self.conn().await {
             Ok(c) => c,
-            Err(e) => return Ok(CallToolResult::error(vec![ContentBlock::text(e.to_string())]).into()),
+            Err(e) => return Ok(error_result(json!({"message": e.to_string()})).into()),
         };
         let Some(core_name) = conn.names.get(request.name.as_ref()) else {
             return Err(ErrorData::invalid_params(format!("unknown tool {}", request.name), None));
@@ -203,7 +226,7 @@ impl ServerHandler for Adapter {
         }
         let (id, rx) = match conn.core.start(core_name, params).await {
             Ok(started) => started,
-            Err(e) => return Ok(CallToolResult::error(vec![ContentBlock::text(e.to_string())]).into()),
+            Err(e) => return Ok(error_result(json!({"message": e.to_string()})).into()),
         };
         let reply = tokio::select! {
             r = rx => r.unwrap_or_else(|_| Err(CallError::Transport("connection closed".into()))),
@@ -289,8 +312,8 @@ pub fn convert_result(reply: Result<Value, CallError>) -> CallToolResult {
             if let Some(Value::Object(data)) = data {
                 err.as_object_mut().unwrap().extend(data);
             }
-            CallToolResult::structured_error(err)
+            error_result(err)
         }
-        Err(e @ CallError::Transport(_)) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
+        Err(e @ CallError::Transport(_)) => error_result(json!({"message": e.to_string()})),
     }
 }

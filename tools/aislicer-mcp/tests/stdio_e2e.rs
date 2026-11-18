@@ -45,10 +45,19 @@ async fn mock_core(listener: UnixListener, cancels: mpsc::UnboundedSender<u64>) 
                          "input_schema": {"type": "object", "properties": {"paths": {"type": "array"}}}},
                         {"name": "render.preview", "description": "Render", "read_only": true,
                          "input_schema": {"type": "object"}},
-                        {"name": "settings.set", "description": "Set", "input_schema": {"type": "object"}},
+                        {"name": "settings.set", "description": "Set", "input_schema": {"type": "object"},
+                         "output_schema": {"type": "object", "required": ["applied"],
+                                           "properties": {"applied": {"type": "object"}}}},
                         {"name": "slice.wait", "description": "Wait", "input_schema": {"type": "object"}},
+                        {"name": "debug.tools_changed", "description": "Emit tools.changed",
+                         "input_schema": {"type": "object"}},
                         {"name": "broken", "description": "no schema"}
                     ]}}),
+                    "debug.tools_changed" => {
+                        out.push(json!({"jsonrpc": "2.0", "method": "event",
+                            "params": {"kind": "tools.changed", "data": {}}}));
+                        json!({"result": {"content": {}}})
+                    }
                     "model.import" => {
                         if let Some(tok) = msg["params"]["_meta"].get("progress_token") {
                             out.push(json!({"jsonrpc": "2.0", "method": "progress",
@@ -141,6 +150,13 @@ impl Client {
     }
 }
 
+/// Error results are text-only; the text block holds the JSON payload.
+fn error_payload(res: &Value) -> Value {
+    assert_eq!(res["result"]["isError"], true, "{res}");
+    assert!(res["result"].get("structuredContent").is_none(), "error must not carry structuredContent: {res}");
+    serde_json::from_str(res["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
 fn tool_names(list: &Value) -> Vec<String> {
     list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
 }
@@ -162,7 +178,7 @@ async fn lists_tools_with_mcp_names_and_annotations() {
     let list = c.call(2, "tools/list", json!({})).await;
     assert_eq!(
         tool_names(&list),
-        ["model_import", "render_preview", "settings_set", "slice_wait", "aislicer_status"],
+        ["model_import", "render_preview", "settings_set", "slice_wait", "debug_tools_changed", "aislicer_status"],
         "a tool without input_schema must be skipped"
     );
     assert_eq!(list["result"]["tools"][1]["annotations"]["readOnlyHint"], true);
@@ -204,9 +220,11 @@ async fn forwards_images_untouched() {
 async fn core_errors_become_model_visible_tool_errors() {
     let (socket, token, _) = setup("error").await;
     let mut c = Client::start(&socket, &token).await;
+    // settings.set declares an output schema; the error must still be a valid result.
     let res = c.call(2, "tools/call", json!({"name": "settings_set", "arguments": {"values": {}}})).await;
-    assert_eq!(res["result"]["isError"], true, "{res}");
-    assert_eq!(res["result"]["structuredContent"]["aislicer_code"], "INVALID_ARGUMENT");
+    let err = error_payload(&res);
+    assert_eq!(err["aislicer_code"], "INVALID_ARGUMENT");
+    assert_eq!(err["code"], -32000);
     let unknown = c.call(3, "tools/call", json!({"name": "nope", "arguments": {}})).await;
     assert!(unknown.get("error").is_some(), "{unknown}");
 }
@@ -233,8 +251,63 @@ async fn without_core_only_status_is_listed() {
     let list = c.call(2, "tools/list", json!({})).await;
     assert_eq!(tool_names(&list), ["aislicer_status"]);
     let status = c.call(3, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
-    assert_eq!(status["result"]["isError"], true);
-    assert_eq!(status["result"]["structuredContent"]["connected"], false);
+    assert_eq!(error_payload(&status)["connected"], false);
+}
+
+#[tokio::test]
+async fn late_core_start_is_picked_up_by_status() {
+    let dir = temp_dir("late");
+    let socket = dir.join("rpc.sock");
+    let token = dir.join("mcp_token");
+    std::fs::write(&token, TOKEN).unwrap();
+    let mut c = Client::start(&socket, &token).await;
+    assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
+
+    let (tx, _rx) = mpsc::unbounded_channel();
+    tokio::spawn(mock_core(UnixListener::bind(&socket).unwrap(), tx));
+    let (status, notes) = c.call_collect(3, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
+    assert_eq!(status["result"]["structuredContent"]["connected"], true, "{status}");
+    let changed = if notes.iter().any(|n| n["method"] == "notifications/tools/list_changed") {
+        true
+    } else {
+        c.next().await["method"] == "notifications/tools/list_changed"
+    };
+    assert!(changed, "no tools/list_changed after connecting");
+    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 6);
+}
+
+#[tokio::test]
+async fn tools_changed_event_is_forwarded() {
+    let (socket, token, _) = setup("changed").await;
+    let mut c = Client::start(&socket, &token).await;
+    c.call(2, "tools/list", json!({})).await;
+    let (_, notes) = c.call_collect(3, "tools/call", json!({"name": "debug_tools_changed", "arguments": {}})).await;
+    let seen = notes.iter().any(|n| n["method"] == "notifications/tools/list_changed")
+        || c.next().await["method"] == "notifications/tools/list_changed";
+    assert!(seen);
+    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 6);
+}
+
+#[tokio::test]
+async fn silent_core_times_out_instead_of_hanging() {
+    let dir = temp_dir("silent");
+    let socket = dir.join("rpc.sock");
+    let token = dir.join("mcp_token");
+    std::fs::write(&token, TOKEN).unwrap();
+    let listener = UnixListener::bind(&socket).unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((s, _)) = listener.accept().await {
+            held.push(s); // accept, never answer
+        }
+    });
+    let mut c = Client::start(&socket, &token).await;
+    c.send(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "aislicer_status", "arguments": {}}}))
+        .await;
+    let line = timeout(Duration::from_secs(15), c.stdout.next_line()).await.expect("adapter hung");
+    let res: Value = serde_json::from_str(&line.unwrap().unwrap()).unwrap();
+    assert!(error_payload(&res)["error"].as_str().unwrap().contains("handshake"), "{res}");
 }
 
 #[tokio::test]

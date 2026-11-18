@@ -38,6 +38,13 @@ impl std::fmt::Display for CallError {
 
 pub type Reply = Result<Value, CallError>;
 
+/// Everything the core sends, in wire order. Replies travel the same channel as notifications so
+/// the consumer delivers a call's progress notifications before its result.
+pub enum Incoming {
+    Notification { method: String, params: Value },
+    Reply { to: oneshot::Sender<Reply>, reply: Reply },
+}
+
 pub struct Core {
     writer: Mutex<OwnedWriteHalf>,
     pending: StdMutex<HashMap<u64, oneshot::Sender<Reply>>>,
@@ -46,12 +53,12 @@ pub struct Core {
 }
 
 impl Core {
-    /// Connects, performs `rpc.hello`, and starts the reader task. Notifications from the core
-    /// (`progress`, `event`, `log`) are sent to `events` as `(method, params)`.
+    /// Connects, performs `rpc.hello`, and starts the reader task. All incoming messages go to
+    /// `incoming` in wire order; its consumer must complete each `Incoming::Reply`.
     pub async fn connect(
         socket: &Path,
         token: &str,
-        events: mpsc::UnboundedSender<(String, Value)>,
+        incoming: mpsc::UnboundedSender<Incoming>,
     ) -> Result<Arc<Core>, CallError> {
         let stream = UnixStream::connect(socket)
             .await
@@ -63,7 +70,7 @@ impl Core {
             next_id: AtomicU64::new(1),
             alive: AtomicBool::new(true),
         });
-        tokio::spawn(read_loop(core.clone(), BufReader::new(read), events));
+        tokio::spawn(read_loop(core.clone(), BufReader::new(read), incoming));
 
         let hello = json!({
             "protocol": PROTOCOL,
@@ -130,7 +137,7 @@ impl Core {
 async fn read_loop(
     core: Arc<Core>,
     mut reader: BufReader<OwnedReadHalf>,
-    events: mpsc::UnboundedSender<(String, Value)>,
+    incoming: mpsc::UnboundedSender<Incoming>,
 ) {
     let mut line = Vec::with_capacity(64 * 1024);
     loop {
@@ -153,14 +160,15 @@ async fn read_loop(
                     Some(err) => Err(rpc_error(&err)),
                     None => Ok(msg.remove("result").unwrap_or(Value::Null)),
                 };
-                if let Some(tx) = core.pending.lock().unwrap().remove(&id) {
-                    let _ = tx.send(reply);
+                let to = core.pending.lock().unwrap().remove(&id);
+                if let Some(to) = to {
+                    let _ = incoming.send(Incoming::Reply { to, reply });
                 }
             }
             _ => {
                 if let Some(Value::String(method)) = msg.remove("method") {
                     let params = msg.remove("params").unwrap_or(Value::Object(Map::new()));
-                    let _ = events.send((method, params));
+                    let _ = incoming.send(Incoming::Notification { method, params });
                 }
             }
         }

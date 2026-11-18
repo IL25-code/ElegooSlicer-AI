@@ -10,45 +10,60 @@ This machine: Ubuntu, 12 cores, 31 GB RAM, 393 GB free disk. `build_linux.sh` re
 
 ## First build
 
+Commands that worked on this machine (2026-11-18/19). Homebrew (`/home/linuxbrew/.linuxbrew`) is on
+the user's `PATH`; left there, CMake links Homebrew's EXPAT and OpenSSL into the dependencies. Every
+build command therefore runs with a system-only `PATH` and ignores the Homebrew prefix:
+
 ```bash
 cd /home/ivan/ClaudeSlicer
-./build_linux.sh -u          # installs system packages with apt (asks for sudo)
-./build_linux.sh -dL         # builds dependencies into deps/build (Ninja), lld linker
-./build_linux.sh -stL        # builds OrcaSlicer (AISlicer) and the tests into build/
+./build_linux.sh -u     # system packages with apt (asks for sudo)
+
+# dependencies into deps/build
+env -u CMAKE_PREFIX_PATH -u PKG_CONFIG_PATH PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  ./build_linux.sh -cdL -- -DCMAKE_IGNORE_PREFIX_PATH=/home/linuxbrew/.linuxbrew
+
+# app and tests into build/ (GNU ld, see below)
+env -u CMAKE_PREFIX_PATH -u PKG_CONFIG_PATH PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  ./build_linux.sh -st -- -DCMAKE_IGNORE_PREFIX_PATH=/home/linuxbrew/.linuxbrew
 ```
+
+**Do not combine `-L` (lld) with GCC for the app.** oneTBB 2021.5.0 always compiles with `-flto`
+under GCC (`deps/build/dep_TBB-prefix/src/dep_TBB/cmake/compilers/GNU.cmake:68`; the
+`TBB_ENABLE_IPO=OFF` passed by `deps/TBB/TBB.cmake` is not an option in that version), so
+`libtbb.a` contains GCC LTO bytecode that lld cannot read: the link fails with undefined
+`tbb::detail::r1::*` and `scalable_malloc`. GNU ld reads it through
+`/usr/lib/bfd-plugins/liblto_plugin.so`. Use either GCC with the default linker (as above) or Clang
+with lld for everything (`-lL`, as upstream CI does). `-L` for the dependency build alone is harmless.
 
 Useful flags (from `build_linux.sh` usage text): `-j N` cores, `-J N` dependencies in parallel, `-e`
 RelWithDebInfo (build-dbginfo/), `-b` Debug (build-dbg/), `-L` lld, `-l` Clang, `-p` disable
 precompiled headers (better ccache hit rate after header edits), `-g` run inside a Docker/Podman
 Ubuntu 24.04 image that matches the GitHub Actions runner, `-i` AppImage, `-c` clean.
 
-Estimated times on this machine (estimates, not measured; M0 records the real numbers in this file):
+Measured on this machine (12 cores, no ccache):
 
-| Step | Estimate |
+| Step | Measured |
 |---|---|
-| `-u` system packages | 5 to 10 min |
-| `-d` dependencies (Boost, wxWidgets, OCCT, OpenCV, CGAL, OpenVDB, TBB, Python, ...) | 45 to 90 min, once |
-| `-s` full app build | 30 to 60 min |
-| `-t` tests | 10 to 20 min extra |
-| Incremental: one file in `src/aislicer/` + relink | 1 to 3 min (link dominates; use `-L`) |
-| Incremental: a header included by `Plater.hpp` | 10 to 30 min |
+| `-d` dependencies | 19 min 12 s (211 steps) |
+| `-st` app + tests, GCC + GNU ld (compile objects reused from a failed lld attempt) | 12 min 16 s; a cold build will be longer |
+| Upstream test suites (`libslic3r`, `fff_print`, `sla_print`, `libnest2d`, `filament_group`) | 3,444 test cases, all pass (5 skipped as upstream) |
+| Disk | `deps/build` 6.5 GB, `build` 8.1 GB |
 
-Expected disk use: 25 to 40 GB for deps plus one build configuration (estimate).
+The Linux binary is `build/src/Release/orca-slicer` (upstream already sets that output name); the
+package is `build/package`. Install `ccache` for faster rebuilds.
 
 ## Dev loop
 
 ```bash
 # Configure once with RelWithDebInfo for debuggable but fast code
-./build_linux.sh -eL -s
+./build_linux.sh -e -s      # with the clean PATH shown above; no -L with GCC
 
 # Rebuild only the app after editing src/aislicer/
-cmake --build build-dbginfo --config RelWithDebInfo --target OrcaSlicer
+cmake --build build-dbginfo --config RelWithDebInfo --target OrcaSlicer   # same PATH caveat
 
 # Run against a throwaway data dir so the real profile is never touched
-AISLICER_MCP=1 <built binary> --datadir /tmp/aislicer-dev
+AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aislicer-dev
 ```
-
-The exact output path of the built binary under `build*/` is recorded in M0.
 
 - Enable `ccache` (`build_linux.sh` passes `CMAKE_CCACHE_ARGS` when ccache is installed).
 - Keep AISlicer code out of headers that `Plater.hpp`, `GUI_App.hpp` or `GLCanvas3D.hpp` include, so

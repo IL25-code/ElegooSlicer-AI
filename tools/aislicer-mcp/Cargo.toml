@@ -1,0 +1,23 @@
+[package]
+name = "aislicer-mcp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "AGPL-3.0-only"
+description = "stdio MCP adapter for AISlicer (forwards MCP tool calls to the AISlicer core over a Unix socket)"
+publish = false
+
+[dependencies]
+rmcp = { version = "3.11", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-std", "io-util", "net", "sync", "time"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util", "net", "process", "sync", "time"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

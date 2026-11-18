@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! MCP server side: exposes the core's tools (from `rpc.describe`) to the MCP client and forwards
+//! calls, cancellation and progress. No tool logic lives here.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject,
+    ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken, ServerCapabilities,
+    ServerConfig, Tool, ToolAnnotations,
+};
+use rmcp::service::{Peer, RequestContext};
+use rmcp::{ErrorData, RoleServer, ServerHandler};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex, mpsc};
+
+use crate::core::{CallError, Core};
+
+/// Adapter-local tool, always listed, so a client that started before AISlicer can connect later.
+pub const STATUS_TOOL: &str = "aislicer_status";
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub socket: PathBuf,
+    pub token_file: PathBuf,
+}
+
+impl Config {
+    /// `AISLICER_SOCKET` / `AISLICER_TOKEN_FILE`, else the XDG defaults from 08-core-protocol.md.
+    pub fn from_env() -> Result<Config, String> {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let socket = var("AISLICER_SOCKET")
+            .or_else(|| var("XDG_RUNTIME_DIR").map(|d| d.join("aislicer/rpc.sock")))
+            .ok_or("set AISLICER_SOCKET or XDG_RUNTIME_DIR")?;
+        let token_file = var("AISLICER_TOKEN_FILE")
+            .or_else(|| var("XDG_CONFIG_HOME").map(|d| d.join("AISlicer/aislicer/mcp_token")))
+            .or_else(|| var("HOME").map(|d| d.join(".config/AISlicer/aislicer/mcp_token")))
+            .ok_or("set AISLICER_TOKEN_FILE or HOME")?;
+        Ok(Config { socket, token_file })
+    }
+}
+
+struct Conn {
+    core: Arc<Core>,
+    tools: Vec<Tool>,
+    /// MCP tool name -> core tool name.
+    names: HashMap<String, String>,
+}
+
+struct Inner {
+    cfg: Config,
+    conn: Mutex<Option<Arc<Conn>>>,
+    /// Set by a `tools.changed` event: re-describe on the next use.
+    stale: AtomicBool,
+    peer: StdMutex<Option<Peer<RoleServer>>>,
+    events: mpsc::UnboundedSender<(String, Value)>,
+}
+
+#[derive(Clone)]
+pub struct Adapter(Arc<Inner>);
+
+impl Adapter {
+    /// Must be called inside a Tokio runtime (spawns the notification forwarder).
+    pub fn new(cfg: Config) -> Adapter {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let adapter = Adapter(Arc::new(Inner {
+            cfg,
+            conn: Mutex::new(None),
+            stale: AtomicBool::new(false),
+            peer: StdMutex::new(None),
+            events: tx,
+        }));
+        tokio::spawn(adapter.clone().forward_events(rx));
+        adapter
+    }
+
+    /// Live connection with a fresh tool list. Reconnects when the core went away.
+    async fn conn(&self) -> Result<Arc<Conn>, CallError> {
+        let mut guard = self.0.conn.lock().await;
+        let reusable = guard.as_ref().is_some_and(|c| c.core.is_alive());
+        if reusable && !self.0.stale.swap(false, Ordering::AcqRel) {
+            return Ok(guard.clone().unwrap());
+        }
+        let core = match guard.as_ref() {
+            Some(c) if c.core.is_alive() => c.core.clone(),
+            _ => {
+                let token = std::fs::read_to_string(&self.0.cfg.token_file).map_err(|e| {
+                    CallError::Transport(format!("cannot read token file {}: {e}", self.0.cfg.token_file.display()))
+                })?;
+                Core::connect(&self.0.cfg.socket, token.trim(), self.0.events.clone()).await?
+            }
+        };
+        let described = core.request("rpc.describe", json!({})).await?;
+        let (tools, names) = convert_tools(&described);
+        let conn = Arc::new(Conn { core, tools, names });
+        *guard = Some(conn.clone());
+        Ok(conn)
+    }
+
+    fn peer(&self) -> Option<Peer<RoleServer>> {
+        self.0.peer.lock().unwrap().clone()
+    }
+
+    async fn forward_events(self, mut rx: mpsc::UnboundedReceiver<(String, Value)>) {
+        while let Some((method, params)) = rx.recv().await {
+            match method.as_str() {
+                "progress" => {
+                    let Some(peer) = self.peer() else { continue };
+                    let Some(token) = params.get("progress_token").cloned() else { continue };
+                    let Ok(token) = serde_json::from_value::<ProgressToken>(token) else { continue };
+                    let mut p = ProgressNotificationParam::new(
+                        token,
+                        params.get("progress").and_then(Value::as_f64).unwrap_or(0.0),
+                    );
+                    if let Some(total) = params.get("total").and_then(Value::as_f64) {
+                        p = p.with_total(total);
+                    }
+                    if let Some(msg) = params.get("message").and_then(Value::as_str) {
+                        p = p.with_message(msg);
+                    }
+                    let _ = peer.notify_progress(p).await;
+                }
+                "event" if params.get("kind").and_then(Value::as_str) == Some("tools.changed") => {
+                    self.0.stale.store(true, Ordering::Release);
+                    if let Some(peer) = self.peer() {
+                        let _ = peer.notify_tool_list_changed().await;
+                    }
+                }
+                // MCP logging is deprecated (SEP-2577): core logs go to stderr, which clients keep.
+                "log" => eprintln!("aislicer: {}", params.get("message").and_then(Value::as_str).unwrap_or("")),
+                _ => {}
+            }
+        }
+    }
+
+    async fn status(&self) -> CallToolResult {
+        let was_connected = self.0.conn.lock().await.as_ref().is_some_and(|c| c.core.is_alive());
+        match self.conn().await {
+            Ok(conn) => {
+                if !was_connected && let Some(peer) = self.peer() {
+                    let _ = peer.notify_tool_list_changed().await;
+                }
+                CallToolResult::structured(json!({"connected": true, "tools": conn.tools.len()}))
+            }
+            Err(e) => CallToolResult::structured_error(json!({"connected": false, "error": e.to_string(),
+                "hint": "Start AISlicer with MCP enabled (AISLICER_MCP=1), then call aislicer_status again."})),
+        }
+    }
+}
+
+impl ServerHandler for Adapter {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().build())
+            .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
+            .with_instructions(
+                "Operates the AISlicer 3D slicer. Tools mirror the GUI: import models, change settings, \
+                 slice, export G-code, render previews. If only aislicer_status is listed, AISlicer is \
+                 not running with MCP enabled.",
+            )
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        *self.0.peer.lock().unwrap() = Some(context.peer);
+        let mut tools = match self.conn().await {
+            Ok(conn) => conn.tools.clone(),
+            Err(e) => {
+                eprintln!("aislicer-mcp: {e}");
+                Vec::new()
+            }
+        };
+        tools.push(status_tool());
+        Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        *self.0.peer.lock().unwrap() = Some(context.peer.clone());
+        if request.name == STATUS_TOOL {
+            return Ok(self.status().await.into());
+        }
+        let conn = match self.conn().await {
+            Ok(c) => c,
+            Err(e) => return Ok(CallToolResult::error(vec![ContentBlock::text(e.to_string())]).into()),
+        };
+        let Some(core_name) = conn.names.get(request.name.as_ref()) else {
+            return Err(ErrorData::invalid_params(format!("unknown tool {}", request.name), None));
+        };
+
+        let mut params = Value::Object(request.arguments.unwrap_or_default());
+        if let Some(token) = context.meta.get_progress_token() {
+            params["_meta"] = json!({"progress_token": token});
+        }
+        let (id, rx) = match conn.core.start(core_name, params).await {
+            Ok(started) => started,
+            Err(e) => return Ok(CallToolResult::error(vec![ContentBlock::text(e.to_string())]).into()),
+        };
+        let reply = tokio::select! {
+            r = rx => r.unwrap_or_else(|_| Err(CallError::Transport("connection closed".into()))),
+            () = context.ct.cancelled() => {
+                conn.core.cancel(id).await;
+                Err(CallError::Transport("cancelled by the client".into()))
+            }
+        };
+        Ok(convert_result(reply).into())
+    }
+}
+
+fn status_tool() -> Tool {
+    let schema: JsonObject = serde_json::from_value(json!({"type": "object", "properties": {}})).unwrap();
+    Tool::new(
+        STATUS_TOOL,
+        "Connect to AISlicer if needed and report whether it is reachable. Call this after starting AISlicer.",
+        schema,
+    )
+    .with_annotations(ToolAnnotations::new().read_only(true).idempotent(true).open_world(false))
+}
+
+/// `rpc.describe` result -> MCP tools. Core names use dots; MCP names replace them with `_`.
+pub fn convert_tools(described: &Value) -> (Vec<Tool>, HashMap<String, String>) {
+    let mut tools = Vec::new();
+    let mut names = HashMap::new();
+    let list = described.get("tools").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    for t in list {
+        let Some(core_name) = t.get("name").and_then(Value::as_str) else { continue };
+        let mcp_name = core_name.replace('.', "_");
+        if mcp_name == STATUS_TOOL || names.contains_key(&mcp_name) {
+            eprintln!("aislicer-mcp: skipping duplicate tool name {core_name}");
+            continue;
+        }
+        let Some(Value::Object(input)) = t.get("input_schema").cloned() else { continue };
+        let flag = |k: &str| t.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let mut tool = Tool::new_with_raw(
+            mcp_name.clone(),
+            t.get("description").and_then(Value::as_str).map(|d| d.to_owned().into()),
+            input,
+        )
+        .with_annotations(
+            ToolAnnotations::new()
+                .read_only(flag("read_only"))
+                .destructive(flag("destructive"))
+                .idempotent(flag("idempotent"))
+                .open_world(false),
+        );
+        if let Some(title) = t.get("title").and_then(Value::as_str) {
+            tool = tool.with_title(title);
+        }
+        if let Some(Value::Object(out)) = t.get("output_schema").cloned() {
+            tool = tool.with_raw_output_schema(Arc::new(out));
+        }
+        names.insert(mcp_name, core_name.to_owned());
+        tools.push(tool);
+    }
+    (tools, names)
+}
+
+/// Core reply -> MCP tool result. Tool failures stay model-visible (`isError: true`).
+pub fn convert_result(reply: Result<Value, CallError>) -> CallToolResult {
+    match reply {
+        Ok(mut v) => {
+            let content = v.get_mut("content").map(Value::take).unwrap_or(Value::Null);
+            let mut result = CallToolResult::structured(content);
+            if let Some(Value::Array(images)) = v.get_mut("images").map(Value::take) {
+                for img in images {
+                    if let (Some(data), Some(mime)) =
+                        (img.get("data").and_then(Value::as_str), img.get("mime").and_then(Value::as_str))
+                    {
+                        result.content.push(ContentBlock::image(data, mime));
+                    }
+                }
+            }
+            if let Some(d) = v.get("diagnostics").filter(|d| d.as_array().is_some_and(|a| !a.is_empty())) {
+                result.content.push(ContentBlock::text(format!("diagnostics: {d}")));
+            }
+            result
+        }
+        Err(CallError::Rpc { code, message, data }) => {
+            let mut err = json!({"code": code, "message": message});
+            if let Some(Value::Object(data)) = data {
+                err.as_object_mut().unwrap().extend(data);
+            }
+            CallToolResult::structured_error(err)
+        }
+        Err(e @ CallError::Transport(_)) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
+    }
+}

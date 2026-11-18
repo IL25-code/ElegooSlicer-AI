@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! End-to-end: the real `aislicer-mcp` binary, driven over stdio with raw MCP JSON-RPC (as an MCP
+//! client would), talking to a mock AISlicer core on a real Unix socket.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+const TOKEN: &str = "test-token";
+const PNG_B64: &str = "iVBORw0KGgo=";
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("aislicer-mcp-test-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Mock core implementing docs/plan/08-core-protocol.md. Reports `rpc.cancel` ids on `cancels`.
+async fn mock_core(listener: UnixListener, cancels: mpsc::UnboundedSender<u64>) {
+    loop {
+        let Ok((stream, _)) = listener.accept().await else { return };
+        let cancels = cancels.clone();
+        tokio::spawn(async move {
+            let (read, mut write) = stream.into_split();
+            let mut lines = BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                let method = msg["method"].as_str().unwrap_or_default().to_owned();
+                let mut out = Vec::new();
+                let mut reply = match method.as_str() {
+                    "rpc.hello" if msg["params"]["token"] == TOKEN => {
+                        json!({"result": {"protocol": 1, "server": {"name": "AISlicer", "version": "test"}}})
+                    }
+                    "rpc.hello" => json!({"error": {"code": -32001, "message": "unauthorized"}}),
+                    "rpc.describe" => json!({"result": {"tools": [
+                        {"name": "model.import", "title": "Import", "description": "Import model files",
+                         "input_schema": {"type": "object", "properties": {"paths": {"type": "array"}}}},
+                        {"name": "render.preview", "description": "Render", "read_only": true,
+                         "input_schema": {"type": "object"}},
+                        {"name": "settings.set", "description": "Set", "input_schema": {"type": "object"}},
+                        {"name": "slice.wait", "description": "Wait", "input_schema": {"type": "object"}},
+                        {"name": "broken", "description": "no schema"}
+                    ]}}),
+                    "model.import" => {
+                        if let Some(tok) = msg["params"]["_meta"].get("progress_token") {
+                            out.push(json!({"jsonrpc": "2.0", "method": "progress",
+                                "params": {"progress_token": tok, "progress": 50, "total": 100, "message": "loading"}}));
+                        }
+                        json!({"result": {"content": {"objects": [{"object_id": 7}], "paths": msg["params"]["paths"]},
+                               "diagnostics": [{"kind": "prompt", "message": "split?", "answer": "no"}]}})
+                    }
+                    "render.preview" => json!({"result": {"content": {"camera": "top"},
+                        "images": [{"mime": "image/png", "data": PNG_B64}]}}),
+                    "settings.set" => json!({"error": {"code": -32000,
+                        "message": "Unknown print preset setting \"layer_hight\"",
+                        "data": {"aislicer_code": "INVALID_ARGUMENT"}}}),
+                    "slice.wait" => continue, // never answers; the client cancels it
+                    "rpc.cancel" => {
+                        let _ = cancels.send(msg["params"]["id"].as_u64().unwrap());
+                        continue;
+                    }
+                    other => json!({"error": {"code": -32601, "message": format!("no method {other}")}}),
+                };
+                reply["jsonrpc"] = json!("2.0");
+                reply["id"] = msg["id"].clone();
+                out.push(reply);
+                for m in out {
+                    let mut l = serde_json::to_vec(&m).unwrap();
+                    l.push(b'\n');
+                    write.write_all(&l).await.unwrap();
+                }
+            }
+        });
+    }
+}
+
+struct Client {
+    _child: Child,
+    stdin: ChildStdin,
+    stdout: tokio::io::Lines<BufReader<ChildStdout>>,
+}
+
+impl Client {
+    async fn start(socket: &Path, token_file: &Path) -> Client {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_aislicer-mcp"))
+            .env("AISLICER_SOCKET", socket)
+            .env("AISLICER_TOKEN_FILE", token_file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut c = Client { _child: child, stdin, stdout };
+        let init = c
+            .call(1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"}}))
+            .await;
+        assert_eq!(init["result"]["serverInfo"]["name"], "aislicer-mcp", "{init}");
+        c.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).await;
+        c
+    }
+
+    async fn send(&mut self, msg: Value) {
+        let mut l = serde_json::to_vec(&msg).unwrap();
+        l.push(b'\n');
+        self.stdin.write_all(&l).await.unwrap();
+        self.stdin.flush().await.unwrap();
+    }
+
+    async fn next(&mut self) -> Value {
+        let line = timeout(Duration::from_secs(10), self.stdout.next_line()).await.expect("adapter timed out");
+        serde_json::from_str(&line.unwrap().expect("adapter closed stdout")).unwrap()
+    }
+
+    /// Sends a request and returns its response plus the notifications seen before it.
+    async fn call_collect(&mut self, id: u64, method: &str, params: Value) -> (Value, Vec<Value>) {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await;
+        let mut notes = Vec::new();
+        loop {
+            let m = self.next().await;
+            if m["id"] == id && m.get("method").is_none() {
+                return (m, notes);
+            }
+            notes.push(m);
+        }
+    }
+
+    async fn call(&mut self, id: u64, method: &str, params: Value) -> Value {
+        self.call_collect(id, method, params).await.0
+    }
+}
+
+fn tool_names(list: &Value) -> Vec<String> {
+    list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+}
+
+async fn setup(tag: &str) -> (PathBuf, PathBuf, mpsc::UnboundedReceiver<u64>) {
+    let dir = temp_dir(tag);
+    let socket = dir.join("rpc.sock");
+    let token_file = dir.join("mcp_token");
+    std::fs::write(&token_file, format!("{TOKEN}\n")).unwrap();
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(mock_core(UnixListener::bind(&socket).unwrap(), tx));
+    (socket, token_file, rx)
+}
+
+#[tokio::test]
+async fn lists_tools_with_mcp_names_and_annotations() {
+    let (socket, token, _) = setup("list").await;
+    let mut c = Client::start(&socket, &token).await;
+    let list = c.call(2, "tools/list", json!({})).await;
+    assert_eq!(
+        tool_names(&list),
+        ["model_import", "render_preview", "settings_set", "slice_wait", "aislicer_status"],
+        "a tool without input_schema must be skipped"
+    );
+    assert_eq!(list["result"]["tools"][1]["annotations"]["readOnlyHint"], true);
+    assert_eq!(list["result"]["tools"][0]["title"], "Import");
+}
+
+#[tokio::test]
+async fn forwards_call_with_progress_and_diagnostics() {
+    let (socket, token, _) = setup("call").await;
+    let mut c = Client::start(&socket, &token).await;
+    c.call(2, "tools/list", json!({})).await;
+    let (res, notes) = c
+        .call_collect(3, "tools/call", json!({"name": "model_import", "arguments": {"paths": ["/x/cube.stl"]},
+            "_meta": {"progressToken": "p1"}}))
+        .await;
+    let r = &res["result"];
+    assert_eq!(r["isError"], false, "{res}");
+    assert_eq!(r["structuredContent"]["objects"][0]["object_id"], 7);
+    assert_eq!(r["structuredContent"]["paths"][0], "/x/cube.stl");
+    assert!(r["content"].as_array().unwrap().iter().any(|b| b["text"].as_str().unwrap_or("").contains("split?")));
+    let progress = notes.iter().find(|n| n["method"] == "notifications/progress").expect("no progress");
+    assert_eq!(progress["params"]["progressToken"], "p1");
+    assert_eq!(progress["params"]["progress"], 50.0);
+    assert_eq!(progress["params"]["message"], "loading");
+}
+
+#[tokio::test]
+async fn forwards_images_untouched() {
+    let (socket, token, _) = setup("image").await;
+    let mut c = Client::start(&socket, &token).await;
+    let res = c.call(2, "tools/call", json!({"name": "render_preview", "arguments": {}})).await;
+    let blocks = res["result"]["content"].as_array().unwrap();
+    let img = blocks.iter().find(|b| b["type"] == "image").expect("no image block");
+    assert_eq!(img["data"], PNG_B64);
+    assert_eq!(img["mimeType"], "image/png");
+}
+
+#[tokio::test]
+async fn core_errors_become_model_visible_tool_errors() {
+    let (socket, token, _) = setup("error").await;
+    let mut c = Client::start(&socket, &token).await;
+    let res = c.call(2, "tools/call", json!({"name": "settings_set", "arguments": {"values": {}}})).await;
+    assert_eq!(res["result"]["isError"], true, "{res}");
+    assert_eq!(res["result"]["structuredContent"]["aislicer_code"], "INVALID_ARGUMENT");
+    let unknown = c.call(3, "tools/call", json!({"name": "nope", "arguments": {}})).await;
+    assert!(unknown.get("error").is_some(), "{unknown}");
+}
+
+#[tokio::test]
+async fn client_cancellation_reaches_core() {
+    let (socket, token, mut cancels) = setup("cancel").await;
+    let mut c = Client::start(&socket, &token).await;
+    c.send(json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": "slice_wait", "arguments": {}}}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    c.send(json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 9}})).await;
+    let id = timeout(Duration::from_secs(5), cancels.recv()).await.expect("core never saw rpc.cancel");
+    assert!(id.is_some());
+}
+
+#[tokio::test]
+async fn without_core_only_status_is_listed() {
+    let dir = temp_dir("nocore");
+    let token = dir.join("mcp_token");
+    std::fs::write(&token, TOKEN).unwrap();
+    let mut c = Client::start(&dir.join("absent.sock"), &token).await;
+    let list = c.call(2, "tools/list", json!({})).await;
+    assert_eq!(tool_names(&list), ["aislicer_status"]);
+    let status = c.call(3, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
+    assert_eq!(status["result"]["isError"], true);
+    assert_eq!(status["result"]["structuredContent"]["connected"], false);
+}
+
+#[tokio::test]
+async fn wrong_token_is_refused() {
+    let (socket, _, _) = setup("token").await;
+    let bad = socket.with_file_name("bad_token");
+    std::fs::write(&bad, "wrong").unwrap();
+    let mut c = Client::start(&socket, &bad).await;
+    assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
+}

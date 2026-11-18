@@ -55,3 +55,12 @@ __pycache__/
 /.test/
 docs/superpowers/
 ctest_results.xml
+# --- AISlicer local files (never commit) ---
+mcp_token
+*.token
+.env
+.env.*
+aislicer.local.*
+/tools/aislicer-mcp/target/
+/tests/aislicer-e2e/target/
+/tests/aislicer-e2e/.artifacts/

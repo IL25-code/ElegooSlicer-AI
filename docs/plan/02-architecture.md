@@ -8,7 +8,7 @@ Pinned to upstream `3838002`.
  AI agent (Claude Code, etc.)
       │  MCP over stdio                 (option b, decided)
       ▼
- aislicer-mcp adapter (Rust, official rmcp SDK, single static binary; see DECISIONS.md)
+ aislicer-mcp adapter (Rust, official rmcp SDK, one 1.9 MB binary; see DECISIONS.md)
       │  JSON-RPC 2.0 over Unix socket  $XDG_RUNTIME_DIR/aislicer/rpc.sock (0600)
       ▼
  ┌──────────────────────────── AISlicer process ─────────────────────────────┐
@@ -341,7 +341,7 @@ handling.
 
 Over JSON-RPC these are notifications on the open socket. The adapter maps them to MCP
 `notifications/progress` (when the call passed a progress token), `notifications/resources/updated`
-for `aislicer://project/state`, and logging messages. Tools never depend on the client handling
+for `aislicer://project/state`; core `log` notifications go to the adapter's stderr (MCP logging is deprecated, SEP-2577). Tools never depend on the client handling
 notifications; `slice.status` and `slice.wait` give the same information by polling or blocking.
 
 ## 10. Code layout and upstream hooks

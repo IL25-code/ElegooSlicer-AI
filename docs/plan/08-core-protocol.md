@@ -73,8 +73,10 @@ Failure: a JSON-RPC error.
 ```
 
 `aislicer_code` values are listed in 02-architecture.md §7. The adapter returns tool failures to the
-MCP client as a tool result with `isError: true` (so the model can read and react to them), and
-protocol failures (unknown tool, broken connection) as MCP errors.
+MCP client as a tool result with `isError: true` (so the model can read and react to them). Connection
+failures (AISlicer not running, socket closed, handshake timeout after 10 s) are also `isError`
+results. Only an unknown tool name is an MCP protocol error. Error results carry the payload as JSON
+text only, never `structuredContent`, because that could violate the tool's output schema.
 
 ## Cancellation
 
@@ -89,5 +91,5 @@ token and answers the original request with `CANCELLED` if it had not finished.
 | `event` | `{kind, data}`; kinds: `tools.changed`, `model.changed`, `presets.changed`, `slice.progress`, `slice.completed`, `export.finished`, `upload.progress` |
 | `log` | `{level: "debug"|"info"|"warning"|"error", message}` |
 
-The adapter forwards `progress` as MCP progress notifications, `log` as MCP logging messages, and
+The adapter forwards `progress` as MCP progress notifications (delivered before the call's result), writes `log` to its stderr (MCP logging is deprecated), and
 reacts to `tools.changed` by re-running `rpc.describe` and sending `notifications/tools/list_changed`.

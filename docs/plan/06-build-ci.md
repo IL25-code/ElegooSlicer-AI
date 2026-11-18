@@ -83,12 +83,12 @@ Options:
 |---|---|---|
 | **A. Self-hosted runner on this machine (recommended)** | No GitHub minutes | Register a runner for the private repo only. Run jobs with `build_linux.sh -g` (container matching the hosted runner) so the host stays clean. Deps cached on local disk; ccache persistent. Xvfb available. Safe because only you can push to the private repo; never attach a self-hosted runner to a public repo. Downside: CI runs only while this machine is on. |
 | B. GitHub-hosted with caching | Minutes per run | Cache `deps/build` keyed by a hash of `deps/**` (as upstream's `build_deps.yml` does with `actions/cache`); ccache in the cache too. The 10 GB per-repo cache limit is tight for deps plus ccache. Fine for a nightly build, too expensive per push. |
-| C. Hybrid | Small | Hosted runner for cheap jobs (docs lint, Python adapter tests, secret scan with gitleaks); self-hosted for the C++ build, `ctest`, and the Xvfb E2E suite. |
+| C. Hybrid | Small | Hosted runner for cheap jobs (docs lint, Rust adapter tests, secret scan with gitleaks); self-hosted for the C++ build, `ctest`, and the Xvfb E2E suite. |
 
 Recommendation: C, with A as the build backbone. Jobs:
 
-1. `lint` (hosted): gitleaks, shellcheck on our scripts, ruff on the adapter.
-2. `adapter` (hosted): `uv run pytest` in `tools/aislicer-mcp` against a mock JSON-RPC core.
+1. `lint` (hosted): gitleaks, shellcheck on our scripts, `cargo clippy -- -D warnings` on the adapter.
+2. `adapter` (hosted): `cargo test` in `tools/aislicer-mcp` (stdio end-to-end against a mock core, about 10 s).
 3. `build-test` (self-hosted): build app and tests, `ctest`, AISlicer Catch2 tests.
 4. `e2e` (self-hosted): Xvfb E2E suite, upload rendered PNGs and logs as artifacts on failure.
 5. `sync-check` (self-hosted, manual or weekly): merge `upstream/main` into a scratch branch, build,

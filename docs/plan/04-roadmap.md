@@ -11,9 +11,9 @@ Effort figures are rough estimates for one developer working with an AI assistan
   dispatcher queueing and timeouts (with a fake UI loop).
 - **GUI integration tests (`tests/aislicer/gui/`).** A wxApp test harness under Xvfb that runs
   actions directly on the UI thread against a real Plater: import, settings, slice, export.
-- **End-to-end (pytest, `tests/aislicer-e2e/`).** Starts a real AISlicer under `xvfb-run` with
+- **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts a real AISlicer under `xvfb-run` with
   `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a test path allowlist, connects through the stdio adapter
-  with the official SDK client, and drives scenarios. Fixtures: a calibration cube STL, a STEP part, a
+  with an MCP client over stdio, and drives scenarios. The adapter alone is already covered by `tools/aislicer-mcp/tests/stdio_e2e.rs` against a mock core. Fixtures: a calibration cube STL, a STEP part, a
   multi-plate 3MF, a 3MF with custom G-code (to test the safety prompt).
 - **Oracle tests.** Slice the same input with the upstream CLI (`--slice`, same presets) and through
   MCP; compare G-code statistics (layer count, filament length within tolerance). Protects against the
@@ -130,7 +130,7 @@ Acceptance:
 
 ## Open questions
 
-Answers to 1 to 3 are needed before M1 starts; 4 to 10 before the phase that uses them.
+All answered or defaulted on 2026-11-18; see [DECISIONS.md](DECISIONS.md). Kept for the record.
 
 1. **Transport:** (a) in-process Streamable HTTP, (b) Unix-socket JSON-RPC plus stdio adapter
    (recommended), or (c) Python plugin inside Orca's interpreter?

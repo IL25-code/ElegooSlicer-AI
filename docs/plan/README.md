@@ -50,7 +50,7 @@ header. The adapter/core contract is [08-core-protocol.md](08-core-protocol.md).
 The list below is the original recommendation set, kept for context.
 
 1. **Transport** (02-architecture.md, section 4). Recommendation: option (b), a local JSON-RPC core over
-   a Unix domain socket plus a thin stdio MCP adapter written with the official Python MCP SDK and run
+   a Unix domain socket plus a thin stdio MCP adapter (decided: Rust on `rmcp`; originally proposed in Python, run
    by the bundled `uv`.
 2. **Target printers for v1** (01-feasibility.md, "Printer"). Recommendation: Moonraker (Klipper),
    OctoPrint and PrusaLink through the existing `PrintHost` classes; Bambu out of scope.

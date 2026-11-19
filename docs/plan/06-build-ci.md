@@ -48,6 +48,12 @@ Measured on this machine (12 cores, no ccache):
 | `-st` app + tests, GCC + GNU ld (compile objects reused from a failed lld attempt) | 12 min 16 s; a cold build will be longer |
 | Upstream test suites (`libslic3r`, `fff_print`, `sla_print`, `libnest2d`, `filament_group`) | 3,444 test cases, all pass (5 skipped as upstream) |
 | Disk | `deps/build` 6.5 GB, `build` 8.1 GB |
+| Full `ctest -C Release` | 7 min 22 s; all pass except `Http digest authentication` (labelled `NotWorking`, network-dependent, passes on rerun) |
+| GUI first start under Xvfb (software GL) | about 90 s to the setup wizard; creates `~/.config/AISlicer/` with `AISlicer.conf`, `system/`, `user/` |
+
+At startup, the GUI shows a modal dialog asking whether to use the system SSL certificate
+(`/etc/ssl/certs/ca-certificates.crt`). That dialog blocks any unattended run. Setting
+`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` skips it, so the E2E harness sets it.
 
 The Linux binary is `build/src/Release/orca-slicer` (upstream already sets that output name); the
 package is `build/package`. Install `ccache` for faster rebuilds.

@@ -110,6 +110,7 @@ Central definitions found in the source:
 | Desktop file | `src/dev-utils/platform/unix/com.orcaslicer.OrcaSlicer.desktop`, installed at `CMakeLists.txt:1337,1349` | deferred with the binary name; `DesktopIntegrationDialog` also writes OrcaSlicer-named files into `~/.local/share` and must be renamed before anyone uses that menu item |
 | Icons | loaded by file name: `OrcaSlicer_192px.png` (`AboutDialog.cpp:41`), `OrcaSlicer_192px_transparent.png` (`ConfigWizard.cpp:1512`), `OrcaSlicer.png` (`DesktopIntegrationDialog.cpp:315`), plus `.svg`, `.ico`, `_64`, `_128` in `resources/images/` | replace the image contents, keep the names |
 | About dialog | `src/slic3r/GUI/AboutDialog.cpp` | add: "AISlicer is based on OrcaSlicer by SoftFever and contributors, which is based on Bambu Studio by Bambu Lab, which is based on PrusaSlicer by Prusa Research, which is based on Slic3r by Alessandro Ranellucci and the RepRap community." Keep all existing copyright lines. |
+| Literal "Orca Slicer" in UI text | translatable strings such as `WebGuideDialog.cpp:98-99` and `resources/web/guide/1/index.html:20` (setup wizard), and the splash image | leave for now: changing a msgid drops every translation of it; revisit with the icon replacement |
 | 3MF `Application` metadata | `bbs_3mf.cpp:7326` writes `BambuStudio-<SLIC3R_VERSION>` | leave unchanged (compatibility) |
 
 ### Other uses of the name macros (triaged)

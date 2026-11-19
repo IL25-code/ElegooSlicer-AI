@@ -111,7 +111,19 @@ Acceptance:
 
 ## M5: printers (about 1 to 2 weeks, after your printer decision)
 
-Tools: `printer.*` for the chosen hosts (recommendation: Moonraker, OctoPrint, PrusaLink).
+Tools: `printer.*` for the chosen hosts. First target: Elegoo Centauri Carbon 2 Combo over the local
+network through `ElegooLink` (DECISIONS.md #7). Moonraker, OctoPrint and PrusaLink use the same
+`PrintHost` path.
+
+CC2 work:
+- `printer.upload` wraps the existing ElegooLink upload (HTTP, token from the printer's settings).
+- `printer.start_print` has no C++ implementation upstream for the CC2: the bundled panel
+  (`resources/web/elegoolink/lan_service_web/`) starts prints and maps CANVAS slots over the
+  printer's MQTT. A spike reads that panel's start command and decides between calling it from C++
+  in `src/aislicer/` and driving the panel. The filament slot mapping (CANVAS) is part of the
+  start call.
+- Acceptance for the CC2 runs against the real printer with the owner present, using a small test
+  print. There is no simulator.
 
 Acceptance:
 - Upload to a Moonraker instance (a local Moonraker in Docker with a virtual Klipper, or your

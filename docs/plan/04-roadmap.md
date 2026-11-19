@@ -125,6 +125,23 @@ CC2 work:
 - Acceptance for the CC2 runs against the real printer with the owner present, using a small test
   print. There is no simulator.
 
+CC2 over the Elegoo cloud (preferred by the owner; DECISIONS.md #7):
+- Build `elegoo-link` with `ENABLE_CLOUD_FEATURES` as a helper executable. AISlicer talks to it over
+  IPC, as ElegooSlicer does (`IPCClient.cpp`). AISlicer itself never links the proprietary Agora RTM
+  libraries. A separate process is the boundary AGPL needs if a binary is ever given to someone
+  else. For private use it is simply the cleaner design.
+- Login: an Elegoo account web login, ported from ElegooSlicer's `UserLoginView.cpp` (AGPL, so
+  reuse is allowed). The access and refresh tokens live in `<datadir>/aislicer/elegoo_credentials`
+  (mode 0600, covered by the `.gitignore` rules) and are never part of a tool result or log line.
+  The agent cannot log in or out; the owner does that in the GUI.
+- `printer.list` shows cloud-bound printers next to configured LAN hosts. `printer.upload` and
+  `printer.start_print` choose cloud or LAN per printer; `start_print` keeps the human confirmation.
+- The SDK supports one cloud (WAN) client session per account at a time. Logging in from AISlicer
+  may sign out ElegooSlicer or the Elegoo Matrix phone app. Check this first with the owner, before
+  building the rest.
+- Order: LAN through the same SDK first, because it shares upload and start code with the cloud
+  path and works without an account. Cloud follows in the same milestone.
+
 Acceptance:
 - Upload to a Moonraker instance (a local Moonraker in Docker with a virtual Klipper, or your
   printer) succeeds and shows progress.

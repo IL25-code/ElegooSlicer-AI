@@ -977,6 +977,8 @@ else()
 endif()
 
 target_link_libraries(libslic3r_gui libslic3r cereal::cereal imgui imguizmo minilzo libvgcode md4c-html glad ${_opengl_link_lib} hidapi mdns ${wxWidgets_LIBRARIES} glfw libcurl OpenSSL::SSL OpenSSL::Crypto LibDataChannel::LibDataChannel noise::noise pybind11::embed)
+# AISlicer: MCP automation core.
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../aislicer ${CMAKE_CURRENT_BINARY_DIR}/aislicer)
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Linux finds wxWidgets in module mode, whose include dirs and definitions

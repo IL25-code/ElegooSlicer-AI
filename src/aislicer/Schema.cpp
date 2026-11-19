@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include "Schema.hpp"
+
+#include "Registry.hpp"
+
+#include <cmath>
+#include <cstddef>
+#include <string>
+
+namespace Slic3r::AISlicer {
+
+namespace {
+
+bool is_type(const json& v, const std::string& type)
+{
+    if (type == "object")  return v.is_object();
+    if (type == "array")   return v.is_array();
+    if (type == "string")  return v.is_string();
+    if (type == "boolean") return v.is_boolean();
+    if (type == "null")    return v.is_null();
+    if (type == "number")  return v.is_number();
+    if (type == "integer") {
+        if (v.is_number_integer()) return true;
+        if (!v.is_number_float()) return false;
+        const double d = v.get<double>();
+        return std::isfinite(d) && std::floor(d) == d;
+    }
+    return false;
+}
+
+[[noreturn]] void fail(const std::string& path, const std::string& what)
+{
+    throw ToolError("INVALID_ARGUMENT", path + ": " + what, {{"path", path}});
+}
+
+bool matches(const json& schema, const json& value)
+{
+    try {
+        validate(schema, value);
+        return true;
+    } catch (const ToolError&) {
+        return false;
+    }
+}
+
+void validate_object(const json& schema, const json& value, const std::string& path)
+{
+    if (auto req = schema.find("required"); req != schema.end())
+        for (const json& key : *req)
+            if (!value.contains(key.get<std::string>()))
+                fail(path, "missing required property \"" + key.get<std::string>() + "\"");
+
+    if (auto mp = schema.find("minProperties"); mp != schema.end() && value.size() < mp->get<std::size_t>())
+        fail(path, "needs at least " + std::to_string(mp->get<std::size_t>()) + " properties");
+
+    const auto props      = schema.find("properties");
+    const auto additional = schema.find("additionalProperties");
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        const std::string child = path + "." + it.key();
+        if (props != schema.end() && props->contains(it.key()))
+            validate((*props)[it.key()], it.value(), child);
+        else if (additional != schema.end()) {
+            if (additional->is_boolean() && !additional->get<bool>())
+                fail(child, "unknown property");
+            if (additional->is_object())
+                validate(*additional, it.value(), child);
+        }
+    }
+}
+
+void validate_array(const json& schema, const json& value, const std::string& path)
+{
+    if (auto mi = schema.find("minItems"); mi != schema.end() && value.size() < mi->get<std::size_t>())
+        fail(path, "needs at least " + std::to_string(mi->get<std::size_t>()) + " items");
+    if (auto ma = schema.find("maxItems"); ma != schema.end() && value.size() > ma->get<std::size_t>())
+        fail(path, "allows at most " + std::to_string(ma->get<std::size_t>()) + " items");
+    if (auto items = schema.find("items"); items != schema.end())
+        for (std::size_t i = 0; i < value.size(); ++i)
+            validate(*items, value[i], path + "[" + std::to_string(i) + "]");
+}
+
+} // namespace
+
+void validate(const json& schema, const json& value, const std::string& path)
+{
+    if (!schema.is_object())
+        return; // `true`/absent schema accepts everything
+
+    if (auto t = schema.find("type"); t != schema.end()) {
+        bool ok = false;
+        if (t->is_string())
+            ok = is_type(value, t->get<std::string>());
+        else
+            for (const json& one : *t)
+                ok = ok || is_type(value, one.get<std::string>());
+        if (!ok)
+            fail(path, "expected " + t->dump() + ", got " + std::string(value.type_name()));
+    }
+    if (auto e = schema.find("enum"); e != schema.end()) {
+        bool found = false;
+        for (const json& option : *e)
+            found = found || option == value;
+        if (!found)
+            fail(path, "must be one of " + e->dump());
+    }
+    if (auto c = schema.find("const"); c != schema.end() && *c != value)
+        fail(path, "must be " + c->dump());
+
+    if (value.is_number()) {
+        const double d = value.get<double>();
+        if (auto mn = schema.find("minimum"); mn != schema.end() && d < mn->get<double>())
+            fail(path, "must be >= " + mn->dump());
+        if (auto mx = schema.find("maximum"); mx != schema.end() && d > mx->get<double>())
+            fail(path, "must be <= " + mx->dump());
+    }
+    if (value.is_string())
+        if (auto ml = schema.find("minLength"); ml != schema.end() && value.get_ref<const std::string&>().size() < ml->get<std::size_t>())
+            fail(path, "is too short");
+    if (value.is_object())
+        validate_object(schema, value, path);
+    if (value.is_array())
+        validate_array(schema, value, path);
+
+    if (auto one = schema.find("oneOf"); one != schema.end()) {
+        int n = 0;
+        for (const json& alt : *one)
+            n += matches(alt, value) ? 1 : 0;
+        if (n != 1)
+            fail(path, n == 0 ? "matches none of the allowed forms" : "matches more than one allowed form");
+    }
+    if (auto any = schema.find("anyOf"); any != schema.end()) {
+        bool ok = false;
+        for (const json& alt : *any)
+            ok = ok || matches(alt, value);
+        if (!ok)
+            fail(path, "matches none of the allowed forms");
+    }
+}
+
+} // namespace Slic3r::AISlicer

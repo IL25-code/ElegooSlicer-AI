@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include "Service.hpp"
+
+#include "Dispatcher.hpp"
+#include "Registry.hpp"
+#include "RpcServer.hpp"
+#include "Token.hpp"
+#include "tools/Tools.hpp"
+
+#include <libslic3r/Utils.hpp>
+#include <libslic3r_version.h>
+
+#include <boost/log/trivial.hpp>
+
+#include <cstdlib>
+#include <exception>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace Slic3r::AISlicer {
+
+namespace {
+
+std::unique_ptr<Registry>  g_registry;
+std::unique_ptr<RpcServer> g_server;
+
+std::string env(const char* name)
+{
+    const char* value = std::getenv(name);
+    return value == nullptr ? std::string() : std::string(value);
+}
+
+std::string socket_path()
+{
+    if (std::string path = env("AISLICER_SOCKET"); !path.empty())
+        return path;
+    const std::string runtime = env("XDG_RUNTIME_DIR");
+    if (runtime.empty())
+        throw std::runtime_error("XDG_RUNTIME_DIR is not set; set AISLICER_SOCKET to choose the socket path");
+    return runtime + "/aislicer/rpc.sock";
+}
+
+} // namespace
+
+void start()
+{
+    if (env("AISLICER_MCP") != "1" || g_server)
+        return;
+    try {
+        set_shutting_down(false);
+        auto registry = std::make_unique<Registry>();
+        register_app_tools(*registry);
+
+        RpcServer::Options opt;
+        opt.socket_path    = socket_path();
+        opt.token          = load_or_create_token(data_dir() + "/aislicer/mcp_token");
+        opt.server_name    = SLIC3R_APP_NAME;
+        opt.server_version = SoftFever_VERSION;
+        const std::string path = opt.socket_path;
+
+        auto server = std::make_unique<RpcServer>(*registry, std::move(opt));
+        server->start();
+        g_registry = std::move(registry);
+        g_server   = std::move(server);
+        BOOST_LOG_TRIVIAL(info) << "AISlicer MCP: serving on " << path;
+    } catch (const std::exception& e) {
+        BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: not started: " << e.what();
+    }
+}
+
+void stop()
+{
+    set_shutting_down(true);
+    if (g_server)
+        g_server->stop();
+    g_server.reset();
+    g_registry.reset();
+}
+
+} // namespace Slic3r::AISlicer

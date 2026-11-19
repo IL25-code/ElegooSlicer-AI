@@ -6,6 +6,7 @@
 #include "libslic3r/Technologies.hpp"
 #include "libslic3r/Platform.hpp"
 #include "GUI_App.hpp"
+#include "aislicer/Service.hpp" // AISlicer
 #include "BBLTopbar.hpp"
 #include "Shortcuts.hpp"
 #include "DeviceCore/DevConfigUtil.h"
@@ -2921,6 +2922,7 @@ bool GUI_App::OnInit()
 
 int GUI_App::OnExit()
 {
+    AISlicer::stop(); // AISlicer: before anything it drives is torn down
     stop_http_server();
     stop_sync_user_preset();
     if (m_startup_cloud_plugin_fetch_thread.joinable())
@@ -3882,6 +3884,7 @@ bool GUI_App::on_init_inner()
             this->mainframe->register_win32_callbacks();
 #endif
             this->post_init();
+            AISlicer::start(); // AISlicer: once the main window and startup files are settled
 
             update_publish_status();
         }

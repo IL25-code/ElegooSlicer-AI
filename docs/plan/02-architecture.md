@@ -358,15 +358,18 @@ and wakes `slice.wait` and `export.gcode` waiters on the RPC thread.
   (`event` `export.finished`); `EVT_EXPORT_FINISHED` is not needed.
 - A job that never starts (`reslice()` returns early: nothing changed, or the plate cannot be sliced)
   sends no event; `slice.start` ends it at once from the background process state.
-- Model changed: after every action, and for user GUI edits through a light hook (one call in
-  `Plater::priv` where the undo snapshot is taken, so all user edits are seen) -> `model.changed`
-  with the snapshot name.
-- Preset changed: `Tab` dirty-state changes -> `presets.changed`.
+- Model and preset changes are seen without a hook: a 400 ms `wxTimer` on the UI thread compares the
+  undo stack (count and time of the topmost snapshot, which every model edit takes, the agent's and
+  the user's alike) and the selected and dirty presets with the last look. A change sends
+  `model.changed` with the topmost snapshot name, or `presets.changed` with the printer and print
+  names. The plugin layer's single lifecycle hook (`set_lifecycle_hook_fn`) stays theirs.
 - Upload progress from `PrintHostJobQueue`.
 
 Over JSON-RPC these are notifications on the open socket. The adapter maps them to MCP
-`notifications/progress` (when the call passed a progress token), `notifications/resources/updated`
-for `aislicer://project/state`; core `log` notifications go to the adapter's stderr (MCP logging is deprecated, SEP-2577). Tools never depend on the client handling
+`notifications/progress` (when the call passed a progress token), and `model.changed` and
+`presets.changed` to `notifications/resources/updated` for `aislicer://project/state`, sent to
+clients that subscribed to it (`resources/subscribe`, or a `subscriptions/listen` stream). Reading
+the resource returns `project.state`; core `log` notifications go to the adapter's stderr (MCP logging is deprecated, SEP-2577). Tools never depend on the client handling
 notifications; `slice.status` and `slice.wait` give the same information by polling or blocking.
 
 ## 10. Code layout and upstream hooks

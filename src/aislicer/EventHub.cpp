@@ -4,17 +4,26 @@
 #include "AutomationScope.hpp"
 #include "Registry.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <chrono>
+#include <libslic3r/Config.hpp>
+#include <libslic3r/Preset.hpp>
+#include <libslic3r/PresetBundle.hpp>
+#include <libslic3r/PrintConfig.hpp>
 #include <slic3r/GUI/BackgroundSlicingProcess.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
+#include <slic3r/GUI/Plater.hpp>
+#include <slic3r/Utils/UndoRedo.hpp>
 
 #include <wx/app.h>
 #include <wx/event.h>
 #include <wx/eventfilter.h>
+#include <wx/timer.h>
 
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -113,6 +122,58 @@ public:
 Filter g_filter;
 bool   g_started = false;
 
+// Sends model.changed when the undo history moves (every model edit, the user's in the GUI as well as
+// an agent's, takes or restores a snapshot) and presets.changed when a selected or edited preset
+// changes. Polled on the UI thread, because no upstream event covers either.
+struct ChangeWatch
+{
+    bool               primed     = false;
+    size_t             undo_time  = 0;
+    size_t             undo_count = 0;
+    std::string        selections;
+    DynamicPrintConfig edited[3];
+};
+
+ChangeWatch              g_watch;
+std::unique_ptr<wxTimer> g_watch_timer;
+constexpr int            WATCH_INTERVAL_MS = 400;
+
+void check_changes()
+{
+    GUI::Plater*  p = GUI::wxGetApp().plater();
+    PresetBundle* b = GUI::wxGetApp().preset_bundle;
+    if (p == nullptr || b == nullptr || GUI::wxGetApp().is_closing())
+        return;
+    const UndoRedo::Stack& stack = p->undo_redo_stack_main();
+    const size_t           time  = stack.active_snapshot_time();
+    const size_t           count = stack.snapshots().size();
+    if (g_watch.primed && (time != g_watch.undo_time || count != g_watch.undo_count)) {
+        std::string label;
+        p->undo_redo_topmost_string_getter(true, label);
+        notify("model.changed", {{"snapshot", label}});
+    }
+    g_watch.undo_time  = time;
+    g_watch.undo_count = count;
+
+    std::string selections = b->printers.get_edited_preset().name + "\n" + b->prints.get_edited_preset().name;
+    for (const std::string& f : b->filament_presets)
+        selections += "\n" + f;
+    if (const auto* colours = b->project_config.option<ConfigOptionStrings>("filament_colour"))
+        selections += "\n" + colours->serialize();
+    const DynamicPrintConfig* now[3] = {&b->printers.get_edited_preset().config, &b->prints.get_edited_preset().config,
+                                        &b->filaments.get_edited_preset().config};
+    bool changed = selections != g_watch.selections;
+    for (int i = 0; i < 3; ++i)
+        if (!(g_watch.edited[i] == *now[i])) {
+            g_watch.edited[i] = *now[i];
+            changed           = true;
+        }
+    if (g_watch.primed && changed)
+        notify("presets.changed", {{"printer", b->printers.get_edited_preset().name}, {"print", b->prints.get_edited_preset().name}});
+    g_watch.selections = std::move(selections);
+    g_watch.primed     = true;
+}
+
 } // namespace
 
 json JobStatus::to_json() const
@@ -136,6 +197,10 @@ void start_event_hub(std::function<void(const json& event)> notify_fn)
     if (!g_started) {
         wxEvtHandler::AddFilter(&g_filter);
         g_started = true;
+        g_watch   = ChangeWatch();
+        g_watch_timer = std::make_unique<wxTimer>();
+        g_watch_timer->Bind(wxEVT_TIMER, [](wxTimerEvent&) { check_changes(); });
+        g_watch_timer->Start(WATCH_INTERVAL_MS);
     }
 }
 
@@ -146,6 +211,7 @@ void stop_event_hub()
         g_notify = nullptr;
         if (g_started) {
             wxEvtHandler::RemoveFilter(&g_filter);
+            g_watch_timer.reset();
             g_started = false;
         }
         for (JobKind kind : {JobKind::Slice, JobKind::Export})

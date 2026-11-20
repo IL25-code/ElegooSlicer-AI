@@ -93,3 +93,6 @@ token and answers the original request with `CANCELLED` if it had not finished.
 
 The adapter forwards `progress` as MCP progress notifications (delivered before the call's result), writes `log` to its stderr (MCP logging is deprecated), and
 reacts to `tools.changed` by re-running `rpc.describe` and sending `notifications/tools/list_changed`.
+`model.changed` (`{snapshot}`, the topmost undo step's name) and `presets.changed` (`{printer,
+print}`) become `notifications/resources/updated` for `aislicer://project/state` to the clients
+that subscribed to it.

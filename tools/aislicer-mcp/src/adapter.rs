@@ -10,10 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject,
-    ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken, ServerCapabilities,
-    ServerConfig, Tool, ToolAnnotations,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource, ResourceContents,
+    ResourceUpdatedNotificationParam, ServerCapabilities, ServerConfig, SubscribeRequestParams, SubscriptionFilter,
+    Tool, ToolAnnotations, UnsubscribeRequestParams,
 };
-use rmcp::service::{Peer, RequestContext};
+use rmcp::service::{Peer, RequestContext, SubscriptionContext, SubscriptionSink};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
@@ -22,6 +24,8 @@ use crate::core::{CallError, Core, Incoming, read_token};
 
 /// Adapter-local tool, always listed, so a client that started before AISlicer can connect later.
 pub const STATUS_TOOL: &str = "aislicer_status";
+/// The project state document, read through the core's `project.state` tool.
+pub const STATE_URI: &str = "aislicer://project/state";
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Tool failure as text only: `structuredContent` on an error could violate a tool's output schema.
@@ -64,6 +68,17 @@ struct Inner {
     stale: AtomicBool,
     peer: StdMutex<Option<Peer<RoleServer>>>,
     events: mpsc::UnboundedSender<Incoming>,
+    /// Who wants `notifications/resources/updated` for the project state.
+    watchers: StdMutex<Watchers>,
+}
+
+#[derive(Default)]
+struct Watchers {
+    /// `resources/subscribe` (protocol versions before 2026-07-28).
+    legacy: bool,
+    /// Open `subscriptions/listen` requests, by a local id.
+    listening: Vec<(u64, SubscriptionSink)>,
+    next_id: u64,
 }
 
 #[derive(Clone)]
@@ -79,6 +94,7 @@ impl Adapter {
             stale: AtomicBool::new(false),
             peer: StdMutex::new(None),
             events: tx,
+            watchers: StdMutex::new(Watchers::default()),
         }));
         tokio::spawn(adapter.clone().forward_events(rx));
         adapter
@@ -151,10 +167,27 @@ impl Adapter {
                         let _ = peer.notify_tool_list_changed().await;
                     }
                 }
+                "event" if matches!(params.get("kind").and_then(Value::as_str), Some("model.changed" | "presets.changed")) => {
+                    self.state_updated().await;
+                }
                 // MCP logging is deprecated (SEP-2577): core logs go to stderr, which clients keep.
                 "log" => eprintln!("aislicer: {}", params.get("message").and_then(Value::as_str).unwrap_or("")),
                 _ => {}
             }
+        }
+    }
+
+    /// Tells every watcher of the project state that it changed.
+    async fn state_updated(&self) {
+        let (legacy, sinks) = {
+            let w = self.0.watchers.lock().unwrap();
+            (w.legacy, w.listening.iter().map(|(_, s)| s.clone()).collect::<Vec<_>>())
+        };
+        if legacy && let Some(peer) = self.peer() {
+            let _ = peer.notify_resource_updated(ResourceUpdatedNotificationParam::new(STATE_URI)).await;
+        }
+        for sink in sinks {
+            let _ = sink.notify_resource_updated(STATE_URI).await;
         }
     }
 
@@ -175,7 +208,13 @@ impl Adapter {
 
 impl ServerHandler for Adapter {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().build())
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_tool_list_changed()
+            .enable_resources()
+            .enable_resources_subscribe()
+            .build();
+        ServerConfig::new(capabilities)
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Operates the AISlicer 3D slicer. Tools mirror the GUI: import models, change settings, \
@@ -199,6 +238,76 @@ impl ServerHandler for Adapter {
         };
         tools.push(status_tool());
         Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        *self.0.peer.lock().unwrap() = Some(context.peer);
+        Ok(ListResourcesResult::with_all_items(vec![state_resource()]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        *self.0.peer.lock().unwrap() = Some(context.peer);
+        if request.uri != STATE_URI {
+            return Err(ErrorData::resource_not_found(format!("unknown resource {}", request.uri), None));
+        }
+        let conn = self.conn().await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let reply = conn.core.request("project.state", json!({})).await;
+        let state = reply.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let text = state.get("content").cloned().unwrap_or(Value::Null).to_string();
+        let contents = ResourceContents::TextResourceContents {
+            uri: STATE_URI.into(),
+            mime_type: Some("application/json".into()),
+            text,
+            meta: None,
+        };
+        Ok(ReadResourceResult::new(vec![contents]).into())
+    }
+
+    fn accepted_subscription_filter(&self, requested: &SubscriptionFilter) -> Option<SubscriptionFilter> {
+        let wanted = requested.resource_subscriptions.as_ref()?;
+        if !wanted.iter().any(|u| u == STATE_URI) {
+            return None;
+        }
+        Some(SubscriptionFilter::builder().resource_subscriptions(vec![STATE_URI.to_owned()]).build())
+    }
+
+    async fn listen(&self, context: SubscriptionContext) -> Result<(), ErrorData> {
+        let id = {
+            let mut w = self.0.watchers.lock().unwrap();
+            w.next_id += 1;
+            let id = w.next_id;
+            w.listening.push((id, context.sink().clone()));
+            id
+        };
+        context.cancelled().await;
+        self.0.watchers.lock().unwrap().listening.retain(|(i, _)| *i != id);
+        Ok(())
+    }
+
+    #[allow(deprecated)]
+    async fn subscribe(&self, request: SubscribeRequestParams, context: RequestContext<RoleServer>) -> Result<(), ErrorData> {
+        *self.0.peer.lock().unwrap() = Some(context.peer);
+        if request.uri != STATE_URI {
+            return Err(ErrorData::resource_not_found(format!("unknown resource {}", request.uri), None));
+        }
+        self.0.watchers.lock().unwrap().legacy = true;
+        Ok(())
+    }
+
+    #[allow(deprecated)]
+    async fn unsubscribe(&self, request: UnsubscribeRequestParams, _context: RequestContext<RoleServer>) -> Result<(), ErrorData> {
+        if request.uri == STATE_URI {
+            self.0.watchers.lock().unwrap().legacy = false;
+        }
+        Ok(())
     }
 
     async fn call_tool(
@@ -235,6 +344,16 @@ impl ServerHandler for Adapter {
         };
         Ok(convert_result(reply).into())
     }
+}
+
+fn state_resource() -> Resource {
+    Resource::new(STATE_URI, "project_state")
+        .with_title("AISlicer project state")
+        .with_description(
+            "Objects with parts, instances and transforms, the object list, plates, selected presets and unsaved \
+             state; the same document as the project_state tool. Updated on every model or preset change.",
+        )
+        .with_mime_type("application/json")
 }
 
 fn status_tool() -> Tool {

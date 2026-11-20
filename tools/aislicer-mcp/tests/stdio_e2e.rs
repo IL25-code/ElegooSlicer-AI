@@ -55,6 +55,8 @@ async fn mock_core(listener: UnixListener, cancels: mpsc::UnboundedSender<u64>) 
                          "output_schema": {"type": "object", "required": ["applied"],
                                            "properties": {"applied": {"type": "object"}}}},
                         {"name": "slice.wait", "description": "Wait", "input_schema": {"type": "object"}},
+                        {"name": "debug.model_changed", "description": "Emit model.changed",
+                         "input_schema": {"type": "object"}},
                         {"name": "debug.tools_changed", "description": "Emit tools.changed",
                          "input_schema": {"type": "object"}},
                         {"name": "broken", "description": "no schema"}
@@ -64,6 +66,12 @@ async fn mock_core(listener: UnixListener, cancels: mpsc::UnboundedSender<u64>) 
                             "params": {"kind": "tools.changed", "data": {}}}));
                         json!({"result": {"content": {}}})
                     }
+                    "debug.model_changed" => {
+                        out.push(json!({"jsonrpc": "2.0", "method": "event",
+                            "params": {"kind": "model.changed", "data": {"snapshot": "AI: model.delete"}}}));
+                        json!({"result": {"content": {}}})
+                    }
+                    "project.state" => json!({"result": {"content": {"objects": [{"object_id": 7}]}}}),
                     "model.import" => {
                         if let Some(tok) = msg["params"]["_meta"].get("progress_token") {
                             out.push(json!({"jsonrpc": "2.0", "method": "progress",
@@ -184,7 +192,7 @@ async fn lists_tools_with_mcp_names_and_annotations() {
     let list = c.call(2, "tools/list", json!({})).await;
     assert_eq!(
         tool_names(&list),
-        ["model_import", "render_preview", "settings_set", "slice_wait", "debug_tools_changed", "aislicer_status"],
+        ["model_import", "render_preview", "settings_set", "slice_wait", "debug_model_changed", "debug_tools_changed", "aislicer_status"],
         "a tool without input_schema must be skipped"
     );
     assert_eq!(list["result"]["tools"][1]["annotations"]["readOnlyHint"], true);
@@ -279,7 +287,7 @@ async fn late_core_start_is_picked_up_by_status() {
         c.next().await["method"] == "notifications/tools/list_changed"
     };
     assert!(changed, "no tools/list_changed after connecting");
-    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 6);
+    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 7);
 }
 
 #[tokio::test]
@@ -291,7 +299,41 @@ async fn tools_changed_event_is_forwarded() {
     let seen = notes.iter().any(|n| n["method"] == "notifications/tools/list_changed")
         || c.next().await["method"] == "notifications/tools/list_changed";
     assert!(seen);
-    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 6);
+    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 7);
+}
+
+#[tokio::test]
+async fn project_state_resource_is_read_from_the_core() {
+    let (socket, token, _) = setup("resource").await;
+    let mut c = Client::start(&socket, &token).await;
+    let list = c.call(2, "resources/list", json!({})).await;
+    assert_eq!(list["result"]["resources"][0]["uri"], "aislicer://project/state", "{list}");
+    let read = c.call(3, "resources/read", json!({"uri": "aislicer://project/state"})).await;
+    let contents = &read["result"]["contents"][0];
+    assert_eq!(contents["mimeType"], "application/json", "{read}");
+    let state: Value = serde_json::from_str(contents["text"].as_str().unwrap()).unwrap();
+    assert_eq!(state["objects"][0]["object_id"], 7);
+    let unknown = c.call(4, "resources/read", json!({"uri": "aislicer://nothing"})).await;
+    assert!(unknown.get("error").is_some(), "{unknown}");
+}
+
+#[tokio::test]
+async fn model_changes_notify_resource_subscribers_only() {
+    let (socket, token, _) = setup("subscribe").await;
+    let mut c = Client::start(&socket, &token).await;
+    c.call(2, "tools/list", json!({})).await;
+    let updated = |notes: &[Value]| notes.iter().any(|n| n["method"] == "notifications/resources/updated");
+
+    // Not subscribed: no update. The tools/list reply proves the event was handled first.
+    let (_, before) = c.call_collect(3, "tools/call", json!({"name": "debug_model_changed", "arguments": {}})).await;
+    let (_, after) = c.call_collect(4, "tools/list", json!({})).await;
+    assert!(!updated(&before) && !updated(&after), "update without a subscription");
+
+    let sub = c.call(5, "resources/subscribe", json!({"uri": "aislicer://project/state"})).await;
+    assert!(sub.get("error").is_none(), "{sub}");
+    let (_, notes) = c.call_collect(6, "tools/call", json!({"name": "debug_model_changed", "arguments": {}})).await;
+    let seen = updated(&notes) || c.next().await["method"] == "notifications/resources/updated";
+    assert!(seen, "no notifications/resources/updated after a model change");
 }
 
 #[tokio::test]

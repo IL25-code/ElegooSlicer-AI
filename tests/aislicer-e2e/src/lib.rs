@@ -334,11 +334,74 @@ impl App {
         let mcp = Mcp::start(&adapter, &socket, &token);
         App { mcp, app, _xvfb: xvfb, _rt: rt, display, run, bin, adapter, socket, token }
     }
+}
 
-    /// Whether a window titled `title` is on AISlicer's X display.
-    pub fn window_shown(&self, title: &str) -> bool {
-        let out = Command::new("xwininfo").args(["-root", "-tree", "-display", &self.display]).output().expect("run xwininfo");
-        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{title}\""))
+/// The centre of the window titled `title` on `display`, once it is mapped; None after `wait`.
+pub fn window_centre(display: &str, title: &str, wait: Duration) -> Option<(i32, i32)> {
+    let deadline = Instant::now() + wait;
+    while Instant::now() < deadline {
+        let out = Command::new("xwininfo").args(["-name", title, "-display", display]).output().expect("run xwininfo");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let field = |name: &str| {
+            text.lines().find_map(|l| l.trim().strip_prefix(name)).and_then(|v| v.trim().parse::<i32>().ok())
+        };
+        if let (Some(x), Some(y), Some(w), Some(h), Some(true)) = (
+            field("Absolute upper-left X:"),
+            field("Absolute upper-left Y:"),
+            field("Width:"),
+            field("Height:"),
+            text.lines().find_map(|l| l.trim().strip_prefix("Map State:")).map(|s| s.trim() == "IsViewable"),
+        ) {
+            return Some((x + w / 2, y + h / 2));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    None
+}
+
+/// Keyboard input through the XTest extension, as a person at the screen gives it. Without a window
+/// manager the keyboard goes to the window under the pointer, so the pointer moves to (x, y) first.
+/// `keys` are X keysym names such as "space" or "Return", or chords such as "Shift_L+Tab".
+pub fn type_at(display: &str, x: i32, y: i32, keys: &[&str]) {
+    use std::ffi::{CString, c_char, c_int, c_uint, c_ulong, c_void};
+    #[link(name = "X11")]
+    unsafe extern "C" {
+        fn XOpenDisplay(name: *const c_char) -> *mut c_void;
+        fn XCloseDisplay(dpy: *mut c_void) -> c_int;
+        fn XStringToKeysym(s: *const c_char) -> c_ulong;
+        fn XKeysymToKeycode(dpy: *mut c_void, sym: c_ulong) -> u8;
+        fn XFlush(dpy: *mut c_void) -> c_int;
+    }
+    #[link(name = "Xtst")]
+    unsafe extern "C" {
+        fn XTestFakeMotionEvent(dpy: *mut c_void, screen: c_int, x: c_int, y: c_int, delay: c_ulong) -> c_int;
+        fn XTestFakeKeyEvent(dpy: *mut c_void, keycode: c_uint, is_press: c_int, delay: c_ulong) -> c_int;
+    }
+    let name = CString::new(display).unwrap();
+    // SAFETY: the display pointer is checked and only used until XCloseDisplay; the strings outlive the calls.
+    unsafe {
+        let dpy = XOpenDisplay(name.as_ptr());
+        assert!(!dpy.is_null(), "cannot open display {display}");
+        XTestFakeMotionEvent(dpy, -1, x, y, 0);
+        XFlush(dpy);
+        std::thread::sleep(Duration::from_millis(500));
+        for chord in keys {
+            let codes: Vec<c_uint> = chord.split('+').map(|key| {
+                let sym_name = CString::new(key).unwrap();
+                let code = XKeysymToKeycode(dpy, XStringToKeysym(sym_name.as_ptr()));
+                assert_ne!(code, 0, "no keycode for {key}");
+                c_uint::from(code)
+            }).collect();
+            for &code in &codes {
+                XTestFakeKeyEvent(dpy, code, 1, 0);
+            }
+            for &code in codes.iter().rev() {
+                XTestFakeKeyEvent(dpy, code, 0, 0);
+            }
+            XFlush(dpy);
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        XCloseDisplay(dpy);
     }
 }
 

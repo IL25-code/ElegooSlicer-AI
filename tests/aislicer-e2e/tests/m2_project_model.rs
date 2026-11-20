@@ -15,11 +15,13 @@ use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aislicer_e2e::{App, Mcp, cubes_stl, presets, user_preset};
+use aislicer_e2e::{App, CallResult, Mcp, cubes_stl, presets, type_at, user_preset, window_centre};
 use serde_json::{Value, json};
 
 const STATE_URI: &str = "aislicer://project/state";
 const CONFIRM_TITLE: &str = "Confirm AI agent change";
+/// Keys that move from the focused No to Yes and press it.
+const ACCEPT: &[&str] = &["Shift_L+Tab", "space"];
 
 /// The Model and the object list, as project.state reports them.
 fn state(mcp: &mut Mcp) -> Value {
@@ -84,20 +86,24 @@ fn close(a: &Value, b: f64) -> bool {
 /// Runs a call that asks the user on screen and lets the question time out. Returns the error code
 /// and whether the confirmation window was on the display meanwhile.
 fn unanswered_confirmation(app: &mut App, tool: &str, args: Value) -> (Value, bool) {
+    let (r, shown) = confirmation(app, tool, args, &[]);
+    assert!(r.is_error, "{tool} should have failed: {}", r.body);
+    (r.body["aislicer_code"].clone(), shown)
+}
+
+/// Calls `tool` and, once its confirmation window is on screen, types `keys` into it as the person
+/// at the screen would; no keys leave it to time out. Returns the result and whether the window showed.
+fn confirmation(app: &mut App, tool: &str, args: Value, keys: &'static [&'static str]) -> (CallResult, bool) {
     let display = app.display.clone();
     let watcher = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while Instant::now() < deadline {
-            let out = std::process::Command::new("xwininfo").args(["-root", "-tree", "-display", &display]).output().unwrap();
-            if String::from_utf8_lossy(&out.stdout).contains(&format!("\"{CONFIRM_TITLE}\"")) {
-                return true;
-            }
-            thread::sleep(Duration::from_millis(200));
+        let centre = window_centre(&display, CONFIRM_TITLE, Duration::from_secs(60));
+        if let Some((x, y)) = centre.filter(|_| !keys.is_empty()) {
+            type_at(&display, x, y, keys);
         }
-        false
+        centre.is_some()
     });
-    let code = app.mcp.err(tool, args);
-    (code, watcher.join().unwrap())
+    let r = app.mcp.call(tool, args);
+    (r, watcher.join().unwrap())
 }
 
 fn printer_b() -> Value {
@@ -114,6 +120,7 @@ fn m2_project_model() {
         ("process", user_preset(json!({"type": "process", "name": "E2E Process Fine", "layer_height": "0.12",
             "initial_layer_print_height": "0.2", "compatible_printers": []}))),
         ("filament", user_preset(json!({"type": "filament", "name": "E2E PETG", "filament_type": ["PETG"], "compatible_printers": []}))),
+        ("filament", user_preset(json!({"type": "filament", "name": "E2E PLA B", "filament_type": ["PLA"], "compatible_printers": []}))),
         ("machine", printer_b()),
     ];
     let mut app = App::start("m2", &extra);
@@ -323,6 +330,16 @@ fn m2_project_model() {
     mcp.ok("presets_select", json!({"preset_type": "filament", "name": "E2E PETG", "on_unsaved": "discard"}));
     assert_eq!(mcp.ok("presets_active", json!({})).body["filaments"][0]["name"], "E2E PETG");
     mcp.ok("presets_select", json!({"preset_type": "filament", "name": "E2E Filament"}));
+    // To a filament of the same type the edits carry over, as the dialog's Transfer does.
+    mcp.ok("settings_set", json!({"values": {"filament_flow_ratio": "0.95"}}));
+    mcp.ok("presets_select", json!({"preset_type": "filament", "name": "E2E PLA B", "on_unsaved": "transfer"}));
+    assert_eq!(mcp.ok("presets_active", json!({})).body["filaments"][0]["name"], "E2E PLA B");
+    let ratio = mcp.ok("settings_get", json!({"keys": ["filament_flow_ratio"]})).body["settings"]["filament_flow_ratio"].clone();
+    let value = if ratio["value"].is_array() { &ratio["value"][0] } else { &ratio["value"] };
+    assert!(close(value, 0.95), "{ratio}");
+    assert_eq!(ratio["preset"], "E2E PLA B");
+    assert_eq!(ratio["is_dirty"], true);
+    mcp.ok("presets_select", json!({"preset_type": "filament", "name": "E2E Filament", "on_unsaved": "discard"}));
 
     mcp.ok("settings_set", json!({"values": {"printable_height": 240}}));
     assert_eq!(mcp.err("presets_select", json!({"preset_type": "printer", "name": "E2E Printer B", "on_unsaved": "transfer"})),
@@ -352,6 +369,25 @@ fn m2_project_model() {
     let prints = mcp.ok("presets_list", json!({"preset_type": "print"})).body;
     assert!(prints["presets"].as_array().unwrap().iter().any(|p| p["name"] == "E2E Process Saved"), "the declined delete removed the preset");
 
+    // Enter presses the focused button, which is No, so a stray key press cannot accept. The dialog
+    // would wait 55 s, so a quick answer is the key's, not the timer's.
+    let delete = json!({"preset_type": "print", "name": "E2E Process Saved", "timeout_ms": 60000});
+    let started = Instant::now();
+    let (r, shown) = confirmation(&mut app, "presets_delete", delete.clone(), &["Return"]);
+    assert!(shown, "no confirmation window was shown");
+    assert_eq!(r.body["aislicer_code"], "CONFIRMATION_DECLINED", "{}", r.body);
+    assert!(started.elapsed() < Duration::from_secs(30), "Enter did not answer the confirmation");
+    // The person moves to Yes and presses it.
+    let (r, shown) = confirmation(&mut app, "presets_delete", delete, ACCEPT);
+    assert!(shown, "no confirmation window was shown");
+    assert!(!r.is_error, "the accepted delete failed: {}", r.body);
+    let mcp = &mut app.mcp;
+    let prints = mcp.ok("presets_list", json!({"preset_type": "print"})).body;
+    assert!(!prints["presets"].as_array().unwrap().iter().any(|p| p["name"] == "E2E Process Saved"), "{prints}");
+    assert!(!app.run.data.join("user/default/process/E2E Process Saved.json").exists());
+    let mcp = &mut app.mcp;
+    assert_eq!(mcp.ok("presets_active", json!({})).body["print"], "E2E Process");
+
     mcp.ok("settings_set", json!({"values": {"layer_height": 0.24}}));
     assert_eq!(mcp.ok("presets_discard_changes", json!({"preset_type": "print"})).body["discarded"], json!(["print"]));
     assert_eq!(layer(mcp)["value"], json!(0.2));
@@ -368,4 +404,15 @@ fn m2_project_model() {
     assert!(updates > 0, "no resource update notification: {:?}", mcp.notifications);
     let dialogs = mcp.ok("app_info", json!({})).body["dialogs"].clone();
     assert_eq!(dialogs["shown"], dialogs_before["shown"], "{dialogs}");
+
+    // Opened with its settings once the person accepts its G-code, the project brings its objects back.
+    mcp.ok("project_new", json!({"discard_unsaved": true}));
+    let open = json!({"path": "~/proj/p.3mf", "trust_project_gcode": true, "timeout_ms": 60000});
+    let (r, shown) = confirmation(&mut app, "project_open", open, ACCEPT);
+    assert!(shown, "no confirmation window was shown");
+    assert!(!r.is_error, "the accepted open failed: {}", r.body);
+    let mcp = &mut app.mcp;
+    assert_eq!(state(mcp)["objects"].as_array().unwrap().len(), saved_objects);
+    let project = mcp.ok("project_state", json!({"include": "objects"})).body["project"].clone();
+    assert!(project["path"].as_str().unwrap().ends_with("p.3mf"), "{project}");
 }

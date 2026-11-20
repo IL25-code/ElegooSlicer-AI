@@ -46,3 +46,11 @@ started). The M1 end-to-end run asserts that `shown` does not change during the 
   as "load as a single object") is not needed by the M1 tools and not built yet.
 - Data-carrying dialogs (02 §5) are still avoided by the tools, not answered: the hook can only supply
   a return code.
+
+## Verified
+
+Under Xvfb against the real app: importing a 0.02 mm cube raises Orca's "Object too small" yes/no
+prompt in `Plater::priv::load_files`; the hook answers No, the import returns the unscaled object, and
+`app.info` reports `answered` up by one with `shown` unchanged. A `settings.set` of
+`layer_change_gcode` with nobody at the screen returns `CONFIRMATION_DECLINED` after 120 s, leaves the
+value unchanged, and the next calls answer normally through the adapter.

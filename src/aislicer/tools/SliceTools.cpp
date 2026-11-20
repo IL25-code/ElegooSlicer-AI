@@ -12,6 +12,7 @@
 #include <libslic3r/Model.hpp>
 #include <libslic3r/Print.hpp>
 #include <libslic3r/PrintBase.hpp>
+#include <libslic3r/Utils.hpp>
 #include <slic3r/GUI/BackgroundSlicingProcess.hpp>
 #include <libslic3r/PresetBundle.hpp>
 #include <slic3r/GUI/Event.hpp>
@@ -28,6 +29,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <string>
 #include <utility>
 
@@ -111,6 +113,8 @@ ToolDef start_tool()
                 const int       index = use_plate(p, args);
                 AutomationScope scope(ctx);
                 begin_job(JobKind::Slice, index);
+                // A throw below must not leave the job running, or every later call would be BUSY.
+                Slic3r::ScopeGuard failed([] { if (std::uncaught_exceptions() > 0) end_job(JobKind::Slice, "error", "Slicing failed to start"); });
                 // What the Slice button does (MainFrame.cpp, m_slice_btn): leave gizmos, update, offer the
                 // filament grouping dialog where it applies, slice through the Plater's handler (extruder
                 // tables, reslice()), show the Preview tab. The event is processed here, not posted, so
@@ -237,6 +241,7 @@ ToolDef export_tool()
                     throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start first");
                 AutomationScope scope(ctx);
                 const std::uint64_t id = begin_job(JobKind::Export, index, path.string());
+                Slic3r::ScopeGuard  failed([] { if (std::uncaught_exceptions() > 0) end_job(JobKind::Export, "error", "The export failed to start"); });
                 p.export_gcode_to(path);
                 // export_gcode returns silently when it cannot export (invalid state, another export).
                 if (!p.is_export_gcode_scheduled())

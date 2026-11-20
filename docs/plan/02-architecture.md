@@ -332,7 +332,8 @@ Every successful result also carries `diagnostics[]` (captured prompts and warni
   `AI: <tool>` snapshot around that call and folds the inner one in. A job's `finalize` can still
   take a snapshot on the UI thread after that (the fill job's "Add selected to list"), so snapshots
   stay suppressed until the job worker is idle. The RPC thread waits for that; undo and redo refuse
-  with `BUSY` while a job runs.
+  with `BUSY` while a job runs. A wait that ends in `TIMEOUT` or `CANCELLED` lifts the suppression
+  while the job still runs, so its finalize snapshot can become a second step.
 - Preset tools (`presets.*`, `filaments.*`, `settings.*` with a preset scope) take no snapshot.
   `settings.*` with an object, part or height-range scope changes the model and takes one.
 - Snapshots cover Model, Selection, gizmo state and the plate list

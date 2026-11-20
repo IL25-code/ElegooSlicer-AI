@@ -134,6 +134,8 @@ json run_plater_job(CallContext& ctx, const std::string& tool, std::chrono::mill
         ctx, timeout);
     // The hold and the snapshot suppression end with the job, also when the wait fails. Posted, so
     // they run on the UI thread before any later call.
+    // shortcut: after TIMEOUT or CANCELLED the job keeps running unsuppressed, so a snapshot its
+    // finalize takes becomes a second undo step; release only once idle if that shows up in practice.
     Slic3r::ScopeGuard release([&quiet] {
         set_background_hold(job_status(JobKind::Slice).running() || job_status(JobKind::Export).running());
         if (quiet)

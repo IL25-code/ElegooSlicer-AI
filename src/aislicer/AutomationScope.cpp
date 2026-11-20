@@ -183,6 +183,9 @@ bool confirm_with_human(const wxString& title, const wxString& message, std::chr
 {
     GUI::MessageDialog dlg(GUI::wxGetApp().mainframe, message, title, wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
     dlg.SetName(CONFIRM_DIALOG_NAME);
+    // MsgDialog focuses Yes whatever wxNO_DEFAULT says; a stray Enter or Space must not accept.
+    if (wxWindow* no = dlg.FindWindow(wxID_NO))
+        no->SetFocus();
     wxTimer decline;
     decline.Bind(wxEVT_TIMER, [&dlg](wxTimerEvent&) { dlg.EndModal(wxID_NO); });
     decline.StartOnce(int(std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count()));

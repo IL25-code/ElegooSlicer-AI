@@ -293,6 +293,8 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   confirmation dialog showing printer, file, estimated time and filament. The prompt policy hook
   exempts this dialog by type. No answer within the timeout counts as declined. There is no setting
   that disables this.
+- **Confirmation dialogs** (`confirm_with_human`) put the keyboard focus on No: Orca's `MsgDialog`
+  focuses Yes whatever `wxNO_DEFAULT` says, and a stray Enter or Space must not accept.
 - **Audit log.** Every mutating call is appended to `<datadir>/aislicer/audit.log` (tool, arguments
   with paths, result code, client id).
 

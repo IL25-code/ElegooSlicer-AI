@@ -8,15 +8,17 @@
 
 namespace Slic3r::AISlicer {
 
-// Tools may touch files under `home`, except below a dot-directory of it (~/.config, ~/.ssh, and
-// with them the AISlicer data directory). Paths are resolved through symlinks before the check.
+// Tools may touch files under `home`, except below a dot-directory of it (~/.config, ~/.ssh) and
+// inside `data_dir`, which holds the MCP token, the app config and the user's presets wherever it
+// lives (--datadir, macOS Application Support). Paths are resolved through symlinks before the check.
 struct PathPolicy
 {
     boost::filesystem::path home;
+    boost::filesystem::path data_dir; // empty: no data-dir exclusion
 };
 
-// The policy for the running user: $HOME.
-PathPolicy default_path_policy();
+// The policy for the running user: $HOME, excluding AISlicer's `data_dir`.
+PathPolicy default_path_policy(const std::string& data_dir);
 
 // An absolute path or one starting with "~/" that names an existing regular file the policy allows.
 // Throws ToolError: INVALID_ARGUMENT (not absolute), NOT_FOUND, PERMISSION_DENIED.

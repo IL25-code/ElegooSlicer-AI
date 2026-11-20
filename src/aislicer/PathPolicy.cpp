@@ -41,14 +41,21 @@ void require_allowed(const PathPolicy& policy, const fs::path& resolved, const s
     if (!allowed)
         throw ToolError("PERMISSION_DENIED", "The path \"" + original + "\" is outside the folders AISlicer lets an agent use: " +
                                                  home.string() + " without its hidden (dot) folders");
+    if (!policy.data_dir.empty()) {
+        const fs::path data   = fs::weakly_canonical(policy.data_dir);
+        const fs::path inside = resolved.lexically_relative(data);
+        if (!inside.empty() && *inside.begin() != "..")
+            throw ToolError("PERMISSION_DENIED", "The path \"" + original + "\" is inside AISlicer's data folder " +
+                                                     data.string() + ", which an agent may not use");
+    }
 }
 
 } // namespace
 
-PathPolicy default_path_policy()
+PathPolicy default_path_policy(const std::string& data_dir)
 {
     const char* home = std::getenv("HOME");
-    return PathPolicy{fs::path(home == nullptr ? "" : home)};
+    return PathPolicy{fs::path(home == nullptr ? "" : home), fs::path(data_dir)};
 }
 
 fs::path check_read_path(const PathPolicy& policy, const std::string& path)
@@ -74,6 +81,9 @@ fs::path check_write_path(const PathPolicy& policy, const std::string& path, boo
     // Resolves the existing part, so a symlinked directory on the way is checked where it points.
     fs::path resolved = fs::weakly_canonical(p);
     require_allowed(policy, resolved, path);
+    // Before creating folders, so a refused export leaves nothing behind.
+    if (!overwrite && fs::exists(fs::symlink_status(resolved)))
+        throw ToolError("PRECONDITION_FAILED", "\"" + path + "\" already exists; pass overwrite: true to replace it");
 
     boost::system::error_code ec;
     fs::create_directories(resolved.parent_path(), ec);

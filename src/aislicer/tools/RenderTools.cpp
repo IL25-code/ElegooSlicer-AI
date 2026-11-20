@@ -210,7 +210,7 @@ ToolDef preview_tool()
     props["layers"] = {{"oneOf",
                         json::array({{{"type", "object"},
                                       {"required", {"from", "to"}},
-                                      {"properties", {{"from", {{"type", "integer"}, {"minimum", 1}}}, {"to", {{"type", "integer"}, {"minimum", 1}}}}},
+                                      {"properties", {{"from", {{"type", "integer"}, {"minimum", 1}, {"maximum", 1000000}}}, {"to", {{"type", "integer"}, {"minimum", 1}, {"maximum", 1000000}}}}},
                                       {"additionalProperties", false}},
                                      {{"type", "object"},
                                       {"required", {"z_from_mm", "z_to_mm"}},

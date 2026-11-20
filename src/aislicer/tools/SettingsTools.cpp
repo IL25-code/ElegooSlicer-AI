@@ -4,12 +4,15 @@
 
 #include "../AutomationScope.hpp"
 #include "../Dispatcher.hpp"
+#include "../PathPolicy.hpp"
 #include "../Registry.hpp"
 #include "../SettingsSchema.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <libslic3r/Config.hpp>
+#include <libslic3r/Utils.hpp>
 #include <libslic3r/Preset.hpp>
 #include <libslic3r/PresetBundle.hpp>
 #include <libslic3r/PrintConfig.hpp>
@@ -44,7 +47,7 @@ json scope_schema()
             {"description", "The edited preset of this type (the one the settings tab shows). Default: the preset that owns each key."}};
 }
 
-json keys_schema() { return {{"type", "array"}, {"minItems", 1}, {"items", {{"type", "string"}}}}; }
+json keys_schema() { return {{"type", "array"}, {"minItems", 1}, {"maxItems", 500}, {"items", {{"type", "string"}, {"maxLength", 200}}}}; }
 
 Preset::Type preset_enum(PresetType t)
 {
@@ -98,7 +101,7 @@ void register_search(Registry& registry)
     t.input_schema = {{"type", "object"},
                       {"required", {"query"}},
                       {"properties",
-                       {{"query", {{"type", "string"}}},
+                       {{"query", {{"type", "string"}, {"maxLength", 1000}}},
                         {"preset_type", {{"enum", PRESET_TYPE_ENUM}}},
                         {"mode", {{"enum", {"simple", "advanced", "expert", "develop"}}, {"description", "Only settings shown up to this mode"}}},
                         {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 200}, {"default", 25}}}}},
@@ -150,15 +153,19 @@ void register_get(Registry& registry)
         r.content = run_on_ui(
             [&] {
                 json out = json::object();
+                // Computing the dirty list compares whole presets: once per preset type, not per key.
+                std::map<PresetType, std::vector<std::string>> dirty;
                 for (const std::string key : args["keys"]) {
-                    const PresetType               owner = owner_in_scope(key, args);
-                    PresetCollection&              coll  = collection(owner);
-                    const Preset&                  ed    = coll.get_edited_preset();
-                    const std::vector<std::string> dirty = coll.current_dirty_options();
+                    const PresetType  owner = owner_in_scope(key, args);
+                    PresetCollection& coll  = collection(owner);
+                    const Preset&     ed    = coll.get_edited_preset();
+                    auto              d     = dirty.find(owner);
+                    if (d == dirty.end())
+                        d = dirty.emplace(owner, coll.current_dirty_options()).first;
                     out[key] = {{"value", value_of(setting_def(key), ed.config)},
                                 {"preset_type", preset_type_name(owner)},
                                 {"preset", ed.name},
-                                {"is_dirty", std::find(dirty.begin(), dirty.end(), key) != dirty.end()}};
+                                {"is_dirty", std::find(d->second.begin(), d->second.end(), key) != d->second.end()}};
                 }
                 return json{{"settings", out}};
             },
@@ -187,6 +194,9 @@ std::vector<Change> prepare(const json& args)
         if (is_credential(key))
             throw ToolError("PERMISSION_DENIED", "\"" + key + "\" is a printer connection setting; only the user sets it in AISlicer",
                             {{"key", key}});
+        if (is_connection_setting(key))
+            throw ToolError("PERMISSION_DENIED", "\"" + key + "\" chooses how prints reach the printer; only the user changes it in AISlicer",
+                            {{"key", key}});
         if (def.readonly)
             throw ToolError("PERMISSION_DENIED", "\"" + key + "\" is read-only", {{"key", key}});
         if (!scratch.count(owner))
@@ -201,6 +211,8 @@ std::vector<Change> prepare(const json& args)
             throw ToolError("INVALID_ARGUMENT", e.what(), {{"key", key}, {"schema", value_schema(def)}});
         }
         check_range(def, *cfg.option(key));
+        if (is_file_setting(key) && !cfg.opt_string(key).empty())
+            check_read_path(default_path_policy(data_dir()), cfg.opt_string(key));
         changes.push_back({&def, owner, text, previous});
     }
     return changes;
@@ -228,13 +240,26 @@ json apply(const json& args, CallContext& ctx)
     }
 
     if (!code_keys.empty()) {
-        std::string list;
-        for (const std::string& k : code_keys)
-            list += "\n" + k;
-        // TRN %1% is a list of setting keys, one per line.
+        // The user decides on what will run, so each new value is shown, not only its key.
+        constexpr std::size_t SHOWN = 400;
+        wxString         list;
+        for (const Change& c : changes) {
+            if (!needs_confirmation(*c.def))
+                continue;
+            wxString value = wxString::FromUTF8(c.text);
+            if (value.length() > SHOWN)
+                // TRN Marks a setting value cut short in a confirmation dialog.
+                value = value.Left(SHOWN) + " " + _L("[shortened]");
+            list += "\n\n" + wxString::FromUTF8(c.def->opt_key) + " = " + value;
+        }
+        // TRN %1% is a list of setting keys with their new values, as "key = value" paragraphs.
         const wxString msg = GUI::format_wxstr(_L("An AI agent wants to change settings that run code on this computer or on the printer:%1%\n\nAllow this change?"), list);
-        if (!confirm_with_human(_L("Confirm AI agent change"), msg))
-            throw ToolError("CONFIRMATION_DECLINED", "The user did not allow changing " + list.substr(1), {{"keys", code_keys}});
+        if (!confirm_with_human(_L("Confirm AI agent change"), msg)) {
+            std::string keys;
+            for (const std::string& k : code_keys)
+                keys += (keys.empty() ? "" : ", ") + k;
+            throw ToolError("CONFIRMATION_DECLINED", "The user did not allow changing " + keys, {{"keys", code_keys}});
+        }
     }
 
     std::map<PresetType, std::vector<std::pair<std::string, std::string>>> groups, undo;
@@ -292,7 +317,7 @@ void register_set(Registry& registry)
     t.input_schema = {{"type", "object"},
                       {"required", {"values"}},
                       {"properties",
-                       {{"values", {{"type", "object"}, {"minProperties", 1}}},
+                       {{"values", {{"type", "object"}, {"minProperties", 1}, {"maxProperties", 500}}},
                         {"scope", scope_schema()},
                         {"dry_run", {{"type", "boolean"}, {"default", false}}},
                         {"timeout_ms", timeout_property()}}},

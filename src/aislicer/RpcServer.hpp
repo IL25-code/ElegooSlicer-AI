@@ -6,6 +6,7 @@
 
 #include "Registry.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -17,13 +18,20 @@ constexpr int PROTOCOL_VERSION = 1;
 class RpcServer
 {
 public:
+    // The limits keep one misbehaving local client from exhausting AISlicer's memory, file
+    // descriptors or worker threads; a client that exceeds one is disconnected or refused.
     struct Options
     {
-        std::string socket_path;
-        std::string token;
-        std::string server_name = "AISlicer";
-        std::string server_version;
-        std::size_t workers = 4;
+        std::string               socket_path;
+        std::string               token;
+        std::string               server_name = "AISlicer";
+        std::string               server_version;
+        std::size_t               workers          = 8;
+        std::size_t               max_sessions     = 8;    // open connections, authenticated or not
+        std::chrono::milliseconds hello_timeout{5000};      // to send a valid rpc.hello
+        std::size_t               max_inflight     = 16;   // concurrent calls per connection
+        std::size_t               max_queued_bytes = 128 * 1024 * 1024; // unread output per connection
+        int                       max_depth        = 64;   // JSON nesting of an incoming message
     };
 
     // `registry` must outlive the server.
@@ -32,8 +40,10 @@ public:
     RpcServer(const RpcServer&)            = delete;
     RpcServer& operator=(const RpcServer&) = delete;
 
-    // Binds the socket (mode 0600; parent directory created 0700 if missing) and starts serving.
-    // A leftover socket is removed only if nothing answers on it. Throws std::runtime_error.
+    // Binds the socket (mode 0600) and starts serving. The parent directory is created with mode
+    // 0700 when missing; an existing one must belong to this user, be no symlink and be closed to
+    // group and others. A leftover socket is removed only if nothing answers on it. Throws
+    // std::runtime_error.
     void start();
     // Closes every connection, cancels running calls, waits for them and removes the socket.
     // Idempotent; also run by the destructor.

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <libslic3r/BoundingBox.hpp>
 #include <libslic3r/Format/ProjectStrategy.hpp>
+#include <libslic3r/Utils.hpp>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/Point.hpp>
 #include <slic3r/GUI/Plater.hpp>
@@ -52,11 +53,11 @@ void register_model_tools(Registry& registry)
     t.input_schema = {{"type", "object"},
                       {"required", {"paths"}},
                       {"properties",
-                       {{"paths", {{"type", "array"}, {"minItems", 1}, {"items", {{"type", "string"}}}}},
+                       {{"paths", {{"type", "array"}, {"minItems", 1}, {"maxItems", 100}, {"items", path_property()}}},
                         {"timeout_ms", timeout_property()}}},
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
-        const PathPolicy                     policy = default_path_policy();
+        const PathPolicy                     policy = default_path_policy(data_dir());
         std::vector<boost::filesystem::path> paths;
         for (const std::string p : args["paths"])
             paths.push_back(check_read_path(policy, p));

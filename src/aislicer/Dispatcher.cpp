@@ -20,7 +20,7 @@ namespace Slic3r::AISlicer {
 
 namespace {
 
-std::mutex        g_one_call;
+std::timed_mutex  g_one_call;
 std::atomic<bool> g_shutting_down{false};
 
 enum : int { CallPending, CallClaimed, CallAbandoned };
@@ -47,10 +47,20 @@ json run_on_ui(const std::function<json()>& fn, const CallContext& ctx, std::chr
     if (app_gone() || g_shutting_down.load(std::memory_order_acquire))
         throw ToolError("CANCELLED", "AISlicer is shutting down");
 
-    std::lock_guard<std::mutex> one_at_a_time(g_one_call);
-    auto                        call = std::make_shared<UiCall>();
-    call->fn                         = fn;
-    std::future<json> done           = call->result.get_future();
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    // A queued call honors its own cancel, timeout and shutdown while an earlier one holds the UI.
+    std::unique_lock<std::timed_mutex> one_at_a_time(g_one_call, std::defer_lock);
+    while (!one_at_a_time.try_lock_for(std::chrono::milliseconds(20))) {
+        if (g_shutting_down.load(std::memory_order_acquire) || app_gone())
+            throw ToolError("CANCELLED", "AISlicer is shutting down");
+        if (ctx.is_cancelled())
+            throw ToolError("CANCELLED", "The call was cancelled");
+        if (std::chrono::steady_clock::now() > deadline)
+            throw ToolError("TIMEOUT", "AISlicer's window is busy with another agent call");
+    }
+    auto call              = std::make_shared<UiCall>();
+    call->fn               = fn;
+    std::future<json> done = call->result.get_future();
 
     GUI::wxGetApp().CallAfter([call] {
         int expected = CallPending;
@@ -63,7 +73,6 @@ json run_on_ui(const std::function<json()>& fn, const CallContext& ctx, std::chr
         }
     });
 
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (done.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready) {
         const bool stopping  = g_shutting_down.load(std::memory_order_acquire) || app_gone();
         const bool cancelled = ctx.is_cancelled();

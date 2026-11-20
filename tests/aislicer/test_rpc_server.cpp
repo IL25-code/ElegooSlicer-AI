@@ -16,6 +16,7 @@
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/streambuf.hpp>
 #include <boost/asio/write.hpp>
+#include <boost/filesystem/file_status.hpp>
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
 #include <boost/system/error_code.hpp>
@@ -41,7 +42,11 @@ const std::string TOKEN(64, 'a');
 struct TempDir
 {
     fs::path path = fs::temp_directory_path() / fs::unique_path("aislicer-%%%%%%%%");
-    TempDir() { fs::create_directories(path); }
+    TempDir()
+    {
+        fs::create_directories(path);
+        fs::permissions(path, fs::owner_all); // the server refuses a socket folder others can reach
+    }
     ~TempDir()
     {
         boost::system::error_code ec;
@@ -94,9 +99,10 @@ struct Client
 
     explicit Client(const std::string& path) { socket.connect(stream::endpoint(path)); }
 
-    void send(const json& msg)
+    void send(const json& msg) { send_raw(msg.dump()); }
+    void send_raw(const std::string& text)
     {
-        const std::string line = msg.dump() + "\n";
+        const std::string line = text + "\n";
         boost::asio::write(socket, boost::asio::buffer(line));
     }
     json receive()
@@ -248,6 +254,87 @@ TEST_CASE("A second server refuses a live socket and replaces a stale one", "[AI
     RpcServer second(registry, {path, TOKEN, "AISlicer", "test", 1});
     CHECK_THROWS(second.start());
     CHECK(fs::exists(path)); // the refused start left the live socket alone
+}
+
+TEST_CASE("A message with a non-string method is rejected and the connection stays usable", "[AISlicer]")
+{
+    Fixture f;
+    Client  c(f.socket_path);
+    c.hello();
+    c.send({{"jsonrpc", "2.0"}, {"id", 2}, {"method", 5}});
+    json bad = c.receive();
+    CHECK(bad["id"] == 2);
+    CHECK(bad["error"]["code"] == -32600);
+    CHECK(c.call(3, "test.echo", {{"text", "ok"}})["result"]["content"]["text"] == "ok");
+}
+
+TEST_CASE("A message nested too deeply is rejected before parsing", "[AISlicer]")
+{
+    Fixture f;
+    Client  c(f.socket_path);
+    c.hello();
+    c.send_raw(std::string(1000, '[') + std::string(1000, ']'));
+    CHECK(c.receive()["error"]["code"] == -32700);
+    CHECK(c.call(3, "test.echo", {{"text", "ok"}})["result"]["content"]["text"] == "ok");
+}
+
+TEST_CASE("A request id already running is refused", "[AISlicer]")
+{
+    Fixture f;
+    Client  c(f.socket_path);
+    c.hello();
+    c.send({{"jsonrpc", "2.0"}, {"id", 7}, {"method", "test.wait_for_cancel"}, {"params", json::object()}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(c.call(7, "test.wait_for_cancel")["error"]["code"] == -32600);
+    c.send({{"jsonrpc", "2.0"}, {"method", "rpc.cancel"}, {"params", {{"id", 7}}}});
+    CHECK(c.receive()["error"]["data"]["aislicer_code"] == "CANCELLED");
+}
+
+TEST_CASE("A client that does not say hello in time is disconnected", "[AISlicer]")
+{
+    TempDir            dir;
+    RpcServer::Options opt{(dir.path / "rpc.sock").string(), TOKEN, "AISlicer", "test", 1};
+    opt.hello_timeout = std::chrono::milliseconds(100);
+    Registry  registry = test_registry();
+    RpcServer server(registry, opt);
+    server.start();
+    Client c(opt.socket_path);
+    CHECK(c.closed_by_server());
+}
+
+TEST_CASE("Connections beyond the session limit are refused", "[AISlicer]")
+{
+    TempDir            dir;
+    RpcServer::Options opt{(dir.path / "rpc.sock").string(), TOKEN, "AISlicer", "test", 1};
+    opt.max_sessions = 1;
+    Registry  registry = test_registry();
+    RpcServer server(registry, opt);
+    server.start();
+    Client first(opt.socket_path);
+    CHECK(first.hello()["result"]["protocol"] == PROTOCOL_VERSION);
+    Client second(opt.socket_path);
+    CHECK(second.closed_by_server());
+    CHECK(first.call(2, "test.echo", {{"text", "ok"}})["result"]["content"]["text"] == "ok");
+}
+
+TEST_CASE("A socket folder others can reach is refused", "[AISlicer]")
+{
+    TempDir         dir;
+    const fs::path  open = dir.path / "open";
+    fs::create_directories(open);
+    fs::permissions(open, fs::owner_all | fs::group_read | fs::group_exe | fs::others_read | fs::others_exe);
+    Registry  registry = test_registry();
+    RpcServer server(registry, {(open / "rpc.sock").string(), TOKEN, "AISlicer", "test", 1});
+    CHECK_THROWS(server.start());
+}
+
+TEST_CASE("A token folder others can write is refused", "[AISlicer]")
+{
+    TempDir        dir;
+    const fs::path shared = dir.path / "shared";
+    fs::create_directories(shared);
+    fs::permissions(shared, fs::all_all);
+    CHECK_THROWS(load_or_create_token((shared / "mcp_token").string()));
 }
 
 TEST_CASE("The token file is created private and then reused", "[AISlicer]")

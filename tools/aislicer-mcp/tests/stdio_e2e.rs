@@ -23,6 +23,12 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
+fn write_file(path: &Path, content: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, content).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
 /// Mock core implementing docs/plan/08-core-protocol.md. Reports `rpc.cancel` ids on `cancels`.
 async fn mock_core(listener: UnixListener, cancels: mpsc::UnboundedSender<u64>) {
     loop {
@@ -165,7 +171,7 @@ async fn setup(tag: &str) -> (PathBuf, PathBuf, mpsc::UnboundedReceiver<u64>) {
     let dir = temp_dir(tag);
     let socket = dir.join("rpc.sock");
     let token_file = dir.join("mcp_token");
-    std::fs::write(&token_file, format!("{TOKEN}\n")).unwrap();
+    write_file(&token_file, TOKEN, 0o600);
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(mock_core(UnixListener::bind(&socket).unwrap(), tx));
     (socket, token_file, rx)
@@ -246,7 +252,7 @@ async fn client_cancellation_reaches_core() {
 async fn without_core_only_status_is_listed() {
     let dir = temp_dir("nocore");
     let token = dir.join("mcp_token");
-    std::fs::write(&token, TOKEN).unwrap();
+    write_file(&token, TOKEN, 0o600);
     let mut c = Client::start(&dir.join("absent.sock"), &token).await;
     let list = c.call(2, "tools/list", json!({})).await;
     assert_eq!(tool_names(&list), ["aislicer_status"]);
@@ -259,7 +265,7 @@ async fn late_core_start_is_picked_up_by_status() {
     let dir = temp_dir("late");
     let socket = dir.join("rpc.sock");
     let token = dir.join("mcp_token");
-    std::fs::write(&token, TOKEN).unwrap();
+    write_file(&token, TOKEN, 0o600);
     let mut c = Client::start(&socket, &token).await;
     assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
 
@@ -293,7 +299,7 @@ async fn silent_core_times_out_instead_of_hanging() {
     let dir = temp_dir("silent");
     let socket = dir.join("rpc.sock");
     let token = dir.join("mcp_token");
-    std::fs::write(&token, TOKEN).unwrap();
+    write_file(&token, TOKEN, 0o600);
     let listener = UnixListener::bind(&socket).unwrap();
     tokio::spawn(async move {
         let mut held = Vec::new();
@@ -314,7 +320,18 @@ async fn silent_core_times_out_instead_of_hanging() {
 async fn wrong_token_is_refused() {
     let (socket, _, _) = setup("token").await;
     let bad = socket.with_file_name("bad_token");
-    std::fs::write(&bad, "wrong").unwrap();
+    write_file(&bad, "wrong", 0o600);
     let mut c = Client::start(&socket, &bad).await;
     assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
+}
+
+#[tokio::test]
+async fn token_file_others_can_read_is_refused() {
+    let (socket, token, _) = setup("perms").await;
+    write_file(&token, TOKEN, 0o644);
+    let mut c = Client::start(&socket, &token).await;
+    let status = c.call(2, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
+    let err = error_payload(&status);
+    assert_eq!(err["connected"], false);
+    assert!(err["error"].as_str().unwrap().contains("mode 0600"), "{status}");
 }

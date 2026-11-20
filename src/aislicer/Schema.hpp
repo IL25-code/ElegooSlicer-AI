@@ -11,8 +11,9 @@ namespace Slic3r::AISlicer {
 
 // Throws ToolError(INVALID_ARGUMENT) naming the first offending location.
 // Supported keywords (the subset AISlicer schemas use): type (string or list; "integer" accepts
-// integral numbers), enum, const, required, properties, additionalProperties (bool or schema),
-// minProperties, items, minItems, maxItems, minimum, maximum, minLength, oneOf, anyOf.
+// integral numbers up to 2^53 in magnitude), enum, const, required, properties,
+// additionalProperties (bool or schema), minProperties, maxProperties, items, minItems, maxItems,
+// minimum, maximum, minLength, maxLength (bytes), oneOf, anyOf.
 // Annotations (default, description, title, x-*) are ignored.
 void validate(const nlohmann::json& schema, const nlohmann::json& value, const std::string& path = "$");
 

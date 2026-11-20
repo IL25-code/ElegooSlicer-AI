@@ -214,8 +214,15 @@ const ConfigOptionDef& setting_def(const std::string& key)
 
 bool is_credential(const std::string& key)
 {
-    return boost::starts_with(key, "printhost_") || boost::starts_with(key, "print_host");
+    return boost::starts_with(key, "printhost_") || boost::starts_with(key, "print_host") || boost::ends_with(key, "_serial_number");
 }
+
+bool is_connection_setting(const std::string& key)
+{
+    return key == "host_type" || key == "printer_agent" || key == "bbl_use_printhost";
+}
+
+bool is_file_setting(const std::string& key) { return key == "bed_custom_texture" || key == "bed_custom_model"; }
 
 bool needs_confirmation(const ConfigOptionDef& def)
 {

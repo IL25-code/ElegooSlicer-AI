@@ -37,7 +37,8 @@ namespace Slic3r::AISlicer {
 
 namespace {
 
-json plate_property() { return {{"type", "integer"}, {"minimum", 0}, {"description", "0-based plate index; default: the current plate"}}; }
+json plate_property() { return {{"type", "integer"}, {"minimum", 0}, {"maximum", 1000}, {"description", "0-based plate index; default: the current plate"}}; }
+json job_id_property() { return {{"type", "integer"}, {"minimum", 0}}; }
 
 // UI thread. Selects `plate` when given and returns the current plate's index.
 int use_plate(GUI::Plater& p, const json& args)
@@ -156,7 +157,7 @@ ToolDef status_tool()
     t.name         = "slice.status";
     t.title        = "Slicing status";
     t.description  = "State (running, finished, cancelled, error), progress and status text of the latest slicing job.";
-    t.input_schema = {{"type", "object"}, {"properties", {{"job_id", {{"type", "integer"}}}}}, {"additionalProperties", false}};
+    t.input_schema = {{"type", "object"}, {"properties", {{"job_id", job_id_property()}}}, {"additionalProperties", false}};
     t.run          = [](const json& args, CallContext&) {
         const JobStatus s = job_status(JobKind::Slice);
         if (args.contains("job_id") && args["job_id"].get<std::uint64_t>() != s.job_id)
@@ -175,7 +176,7 @@ ToolDef wait_tool()
     t.title        = "Wait for slicing";
     t.description  = "Wait until the slicing job ends and return its final status, with the slice.result payload when it finished.";
     t.input_schema = {{"type", "object"},
-                      {"properties", {{"job_id", {{"type", "integer"}}}, {"timeout_ms", {{"type", "integer"}, {"minimum", 1000}, {"default", 600000}}}}},
+                      {"properties", {{"job_id", job_id_property()}, {"timeout_ms", {{"type", "integer"}, {"minimum", 1000}, {"maximum", 3600000}, {"default", 600000}}}}},
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
         const JobStatus s = wait_job(JobKind::Slice, args.value("job_id", std::uint64_t(0)), timeout_of(args, std::chrono::minutes(10)), ctx);
@@ -221,13 +222,13 @@ ToolDef export_tool()
     t.input_schema = {{"type", "object"},
                       {"required", {"path"}},
                       {"properties",
-                       {{"path", {{"type", "string"}}},
+                       {{"path", path_property()},
                         {"plate", plate_property()},
                         {"overwrite", {{"type", "boolean"}, {"default", false}}},
                         {"timeout_ms", timeout_property()}}},
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
-        const boost::filesystem::path path = check_write_path(default_path_policy(), args["path"], args.value("overwrite", false));
+        const boost::filesystem::path path = check_write_path(default_path_policy(data_dir()), args["path"], args.value("overwrite", false));
         const std::chrono::milliseconds timeout = timeout_of(args, std::chrono::minutes(2));
         const json started = run_on_ui(
             [&] {

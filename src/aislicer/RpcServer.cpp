@@ -23,6 +23,7 @@
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/read_until.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/streambuf.hpp>
 #include <boost/asio/thread_pool.hpp>
 #include <boost/asio/write.hpp>
@@ -39,6 +40,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -73,6 +75,36 @@ json tool_error(const json& id, const std::string& code, const std::string& mess
     return rpc_error(id, -32000, message, {{"aislicer_code", code}, {"details", details}, {"diagnostics", diagnostics}});
 }
 
+// True when `text` nests arrays and objects deeper than `limit`. Checked before parsing, because
+// copying or printing a deeply nested json value recurses once per level and can overflow the stack.
+bool nesting_exceeds(const std::string& text, int limit)
+{
+    int  depth     = 0;
+    bool in_string = false;
+    bool escaped   = false;
+    for (const char c : text) {
+        if (in_string) {
+            if (escaped)
+                escaped = false;
+            else if (c == '\\')
+                escaped = true;
+            else if (c == '"')
+                in_string = false;
+        } else if (c == '"') {
+            in_string = true;
+        } else if (c == '[' || c == '{') {
+            if (++depth > limit)
+                return true;
+        } else if (c == ']' || c == '}') {
+            --depth;
+        }
+    }
+    return false;
+}
+
+// JSON-RPC ids are strings, integers or null; anything else is refused before it is copied around.
+bool valid_id(const json& id) { return id.is_null() || id.is_string() || id.is_number_integer(); }
+
 bool peer_is_same_user(int fd)
 {
 #if defined(__linux__)
@@ -99,6 +131,7 @@ struct RpcServer::Impl
     boost::asio::io_context                                                  io;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard{io.get_executor()};
     stream::acceptor                                                         acceptor{io};
+    boost::asio::steady_timer                                                accept_retry{io};
     std::unique_ptr<boost::asio::thread_pool>                                pool;
     std::thread                                                              io_thread;
     std::set<std::shared_ptr<RpcSession>>                                       sessions; // I/O thread only
@@ -111,16 +144,33 @@ struct RpcServer::Impl
 // One connection. Every member is touched on the I/O thread only.
 struct RpcSession : std::enable_shared_from_this<RpcSession>
 {
-    RpcSession(RpcServer::Impl& s, stream::socket sock) : srv(s), socket(std::move(sock)) {}
+    RpcSession(RpcServer::Impl& s, stream::socket sock) : srv(s), socket(std::move(sock)), hello_timer(s.io) {}
 
     RpcServer::Impl&                                          srv;
     stream::socket                                            socket;
+    boost::asio::steady_timer                                 hello_timer;
     boost::asio::streambuf                                    buf{MAX_LINE};
     std::deque<std::string>                                   out;
+    std::size_t                                               queued_bytes = 0; // total size of `out`
     bool                                                      writing = false;
     bool                                                      authed  = false;
     bool                                                      closing = false; // close once `out` drains
     std::map<std::string, std::shared_ptr<std::atomic<bool>>> inflight;  // request id (dumped) -> cancel flag
+
+    // A connection that does not authenticate in time is dropped, so idle connections cannot hold
+    // file descriptors and buffers.
+    void start()
+    {
+        std::weak_ptr<RpcSession> weak = shared_from_this();
+        hello_timer.expires_after(srv.opt.hello_timeout);
+        hello_timer.async_wait([weak](const error_code& ec) {
+            if (auto s = weak.lock(); s && !ec && !s->authed) {
+                BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: dropped a connection that did not send rpc.hello in time";
+                s->close();
+            }
+        });
+        read();
+    }
 
     void read()
     {
@@ -138,24 +188,49 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
         });
     }
 
+    // Never throws: an exception here would leave the I/O thread and end the whole process.
     void handle(const std::string& line)
     {
+        try {
+            handle_message(line);
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: rejected a malformed message: " << e.what();
+            if (!authed)
+                closing = true;
+            send(rpc_error(nullptr, -32600, "Invalid request"));
+        }
+    }
+
+    void handle_message(const std::string& line)
+    {
+        if (nesting_exceeds(line, srv.opt.max_depth)) {
+            if (!authed)
+                closing = true;
+            return send(rpc_error(nullptr, -32700, "Parse error: nested too deeply"));
+        }
         json msg = json::parse(line, nullptr, false);
         if (msg.is_discarded() || !msg.is_object()) {
-            send(rpc_error(nullptr, -32700, "Parse error"));
-            return;
+            if (!authed)
+                closing = true;
+            return send(rpc_error(nullptr, -32700, "Parse error"));
         }
-        const bool        is_request = msg.contains("id");
-        const json        id         = msg.value("id", json());
-        const std::string method     = msg.value("method", std::string());
-        json              params     = msg.contains("params") ? msg["params"] : json::object();
+        const bool is_request = msg.contains("id");
+        const auto method_it  = msg.find("method");
+        if ((is_request && !valid_id(msg["id"])) || method_it == msg.end() || !method_it->is_string()) {
+            if (!authed)
+                closing = true;
+            return send(rpc_error(is_request && valid_id(msg["id"]) ? msg["id"] : json(), -32600, "Invalid request"));
+        }
+        const json        id     = is_request ? msg["id"] : json();
+        const std::string method = method_it->get<std::string>();
+        json              params = msg.contains("params") ? msg["params"] : json::object();
 
         if (!authed) {
             hello(is_request, id, method, params);
             return;
         }
         if (!is_request) {
-            if (method == "rpc.cancel" && params.is_object() && params.contains("id"))
+            if (method == "rpc.cancel" && params.is_object() && params.contains("id") && valid_id(params["id"]))
                 if (auto it = inflight.find(params["id"].dump()); it != inflight.end())
                     it->second->store(true, std::memory_order_release);
             return;
@@ -165,6 +240,12 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
         const ToolDef* tool = srv.registry.find(method);
         if (tool == nullptr)
             return send(rpc_error(id, -32601, "Unknown tool \"" + method + "\""));
+        if (inflight.count(id.dump()) != 0)
+            return send(rpc_error(id, -32600, "Request id " + id.dump() + " is already in use by a running call"));
+        if (inflight.size() >= srv.opt.max_inflight)
+            return send(tool_error(id, "BUSY",
+                                   "Too many calls are running on this connection (limit " + std::to_string(srv.opt.max_inflight) + ")",
+                                   json::object(), json::array()));
         start_call(*tool, id, std::move(params));
     }
 
@@ -233,7 +314,14 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
     {
         if (!socket.is_open())
             return;
-        out.push_back(msg.dump(-1, ' ', false, json::error_handler_t::replace) + "\n");
+        std::string line = msg.dump(-1, ' ', false, json::error_handler_t::replace) + "\n";
+        if (queued_bytes + line.size() > srv.opt.max_queued_bytes) {
+            // The client is not reading what it asked for; keeping the output would grow without bound.
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: dropped a connection that stopped reading its replies";
+            return close();
+        }
+        queued_bytes += line.size();
+        out.push_back(std::move(line));
         if (!writing)
             write_next();
     }
@@ -247,6 +335,7 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
                 self->writing = false;
                 return self->close();
             }
+            self->queued_bytes -= self->out.front().size();
             self->out.pop_front();
             if (!self->out.empty())
                 return self->write_next();
@@ -261,6 +350,7 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
         for (auto& [key, flag] : inflight)
             flag->store(true, std::memory_order_release);
         inflight.clear();
+        hello_timer.cancel();
         error_code ec;
         socket.close(ec);
         srv.sessions.erase(shared_from_this());
@@ -273,8 +363,18 @@ void RpcServer::Impl::prepare_socket_path()
     if (path.empty() || path.size() >= sizeof(sockaddr_un{}.sun_path))
         throw std::runtime_error("Invalid MCP socket path \"" + path + "\"");
     const auto slash = path.rfind('/');
-    if (slash != std::string::npos && slash > 0 && ::mkdir(path.substr(0, slash).c_str(), 0700) != 0 && errno != EEXIST)
-        throw std::runtime_error("Cannot create " + path.substr(0, slash) + ": " + std::strerror(errno));
+    if (slash == std::string::npos || slash == 0)
+        throw std::runtime_error("The MCP socket path \"" + path + "\" must be inside a directory of its own");
+    const std::string dir = path.substr(0, slash);
+    if (::mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST)
+        throw std::runtime_error("Cannot create " + dir + ": " + std::strerror(errno));
+    // Only the 0700 directory keeps other users away from the socket before chmod() below runs and
+    // from replacing it afterwards, so an existing directory has to be private too.
+    struct stat dir_st{};
+    if (::lstat(dir.c_str(), &dir_st) != 0 || !S_ISDIR(dir_st.st_mode) || dir_st.st_uid != ::geteuid() ||
+        (dir_st.st_mode & 077) != 0)
+        throw std::runtime_error("Refusing to serve in " + dir +
+                                 ": it must be a real directory owned by this user with mode 0700");
 
     struct stat st{};
     if (::lstat(path.c_str(), &st) != 0)
@@ -293,18 +393,28 @@ void RpcServer::Impl::accept()
 {
     acceptor.async_accept([this](const error_code& ec, stream::socket sock) {
         if (ec) {
-            if (ec != boost::asio::error::operation_aborted && acceptor.is_open())
-                accept();
+            if (ec == boost::asio::error::operation_aborted || !acceptor.is_open())
+                return;
+            // For example out of file descriptors: retrying at once would spin the I/O thread.
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: accept failed: " << ec.message();
+            accept_retry.expires_after(std::chrono::milliseconds(200));
+            accept_retry.async_wait([this](const error_code& wait_ec) {
+                if (!wait_ec && acceptor.is_open())
+                    accept();
+            });
             return;
         }
-        if (peer_is_same_user(sock.native_handle())) {
+        error_code ignore;
+        if (!peer_is_same_user(sock.native_handle())) {
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection from another user";
+            sock.close(ignore);
+        } else if (sessions.size() >= opt.max_sessions) {
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection, " << opt.max_sessions << " are already open";
+            sock.close(ignore);
+        } else {
             auto s = std::make_shared<RpcSession>(*this, std::move(sock));
             sessions.insert(s);
-            s->read();
-        } else {
-            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection from another user";
-            error_code ignore;
-            sock.close(ignore);
+            s->start();
         }
         accept();
     });
@@ -331,7 +441,18 @@ void RpcServer::start()
     m->pool = std::make_unique<boost::asio::thread_pool>(m->opt.workers);
     m->accept();
     m->running.store(true);
-    m->io_thread = std::thread([impl = m.get()] { impl->io.run(); });
+    m->io_thread = std::thread([impl = m.get()] {
+        // Handlers do not throw; this is the last line of defence, since an escaping exception
+        // would terminate AISlicer.
+        for (;;) {
+            try {
+                impl->io.run();
+                return;
+            } catch (const std::exception& e) {
+                BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: I/O handler failed: " << e.what();
+            }
+        }
+    });
 }
 
 void RpcServer::stop()
@@ -341,6 +462,7 @@ void RpcServer::stop()
     boost::asio::post(m->io, [impl = m.get()] {
         error_code ec;
         impl->acceptor.close(ec);
+        impl->accept_retry.cancel();
         auto open = impl->sessions; // close() erases from the set
         for (const auto& s : open)
             s->close();

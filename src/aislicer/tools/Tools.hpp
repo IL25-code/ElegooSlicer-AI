@@ -20,7 +20,9 @@ void register_slice_tools(Registry& registry);
 void register_render_tools(Registry& registry);
 
 // The common `timeout_ms` input.
-inline json timeout_property() { return {{"type", "integer"}, {"minimum", 1000}}; }
+inline json timeout_property() { return {{"type", "integer"}, {"minimum", 1000}, {"maximum", 3600000}}; }
+// A file path input; the limit is PATH_MAX on Linux.
+inline json path_property() { return {{"type", "string"}, {"minLength", 1}, {"maxLength", 4096}}; }
 inline std::chrono::milliseconds timeout_of(const json& args, std::chrono::milliseconds fallback)
 {
     return args.contains("timeout_ms") ? std::chrono::milliseconds(args["timeout_ms"].get<long long>()) : fallback;

@@ -38,6 +38,32 @@ impl std::fmt::Display for CallError {
 
 pub type Reply = Result<Value, CallError>;
 
+/// Effective uid of this process.
+pub fn current_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+/// Reads the token from `path`, which must be a regular file (no symlink) owned by this user and
+/// closed to group and others, as AISlicer creates it.
+pub fn read_token(path: &Path) -> Result<String, CallError> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let err = |what: String| CallError::Transport(format!("token file {}: {what}", path.display()));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|e| err(format!("cannot read it: {e}")))?;
+    let meta = file.metadata().map_err(|e| err(format!("cannot read it: {e}")))?;
+    if !meta.is_file() || meta.uid() != current_uid() || meta.mode() & 0o077 != 0 {
+        return Err(err("refusing it: it must be a file owned by this user with mode 0600".into()));
+    }
+    let mut token = String::new();
+    file.take(1024).read_to_string(&mut token).map_err(|e| err(format!("cannot read it: {e}")))?;
+    Ok(token.trim().to_owned())
+}
+
 /// Everything the core sends, in wire order. Replies travel the same channel as notifications so
 /// the consumer delivers a call's progress notifications before its result.
 pub enum Incoming {
@@ -63,6 +89,17 @@ impl Core {
         let stream = UnixStream::connect(socket)
             .await
             .map_err(|e| CallError::Transport(format!("cannot connect to {}: {e}", socket.display())))?;
+        // The token goes only to a server run by this user: another user may have bound the path first.
+        let peer = stream
+            .peer_cred()
+            .map_err(|e| CallError::Transport(format!("cannot identify the server on {}: {e}", socket.display())))?;
+        if peer.uid() != current_uid() {
+            return Err(CallError::Transport(format!(
+                "refusing {}: the server belongs to another user (uid {})",
+                socket.display(),
+                peer.uid()
+            )));
+        }
         let (read, write) = stream.into_split();
         let core = Arc::new(Core {
             writer: Mutex::new(write),

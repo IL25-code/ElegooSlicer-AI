@@ -96,7 +96,13 @@ TEST_CASE("Code settings need confirmation and credentials are recognised", "[AI
     CHECK_FALSE(needs_confirmation(setting_def("layer_height")));
     CHECK(is_credential("printhost_apikey"));
     CHECK(is_credential("print_host"));
+    CHECK(is_credential("flashforge_serial_number"));
     CHECK_FALSE(is_credential("printer_model"));
+    CHECK(is_connection_setting("host_type"));
+    CHECK(is_connection_setting("printer_agent"));
+    CHECK_FALSE(is_connection_setting("printer_model"));
+    CHECK(is_file_setting("bed_custom_texture"));
+    CHECK_FALSE(is_file_setting("layer_height"));
 }
 
 TEST_CASE("Search ranks a key match first and honours the preset type", "[AISlicer][SettingsSchema]")

@@ -80,3 +80,15 @@ TEST_CASE("Write paths create folders and need overwrite for existing files", "[
     CHECK(code_of([&] { check_write_path(h.policy, "~/models", true); }) == "INVALID_ARGUMENT");
     CHECK(code_of([&] { check_write_path(h.policy, "/tmp/x.gcode", false); }) == "PERMISSION_DENIED");
 }
+
+TEST_CASE("AISlicer's data folder is closed to agents even inside home", "[AISlicer][PathPolicy]")
+{
+    TempHome         h;
+    const PathPolicy policy{h.dir, h.dir / "Data"};
+    fs::create_directories(h.dir / "Data" / "aislicer");
+    TempHome::touch(h.dir / "Data" / "aislicer" / "mcp_token");
+    CHECK(code_of([&] { check_read_path(policy, "~/Data/aislicer/mcp_token"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(policy, "~/Data/user/new.json", false); }) == "PERMISSION_DENIED");
+    CHECK_FALSE(fs::exists(h.dir / "Data" / "user"));
+    CHECK(code_of([&] { check_read_path(policy, "~/models/cube.stl"); }) == "OK");
+}

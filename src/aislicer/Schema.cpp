@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace Slic3r::AISlicer {
@@ -20,10 +21,13 @@ bool is_type(const json& v, const std::string& type)
     if (type == "null")    return v.is_null();
     if (type == "number")  return v.is_number();
     if (type == "integer") {
-        if (v.is_number_integer()) return true;
+        // Beyond 2^53 a value no longer round-trips through double and overflows the tools' conversions.
+        constexpr std::int64_t LIMIT = std::int64_t(1) << 53;
+        if (v.is_number_unsigned()) return v.get<std::uint64_t>() <= std::uint64_t(LIMIT);
+        if (v.is_number_integer()) return v.get<std::int64_t>() >= -LIMIT && v.get<std::int64_t>() <= LIMIT;
         if (!v.is_number_float()) return false;
         const double d = v.get<double>();
-        return std::isfinite(d) && std::floor(d) == d;
+        return std::isfinite(d) && std::floor(d) == d && std::fabs(d) <= double(LIMIT);
     }
     return false;
 }
@@ -52,6 +56,8 @@ void validate_object(const json& schema, const json& value, const std::string& p
 
     if (auto mp = schema.find("minProperties"); mp != schema.end() && value.size() < mp->get<std::size_t>())
         fail(path, "needs at least " + std::to_string(mp->get<std::size_t>()) + " properties");
+    if (auto mp = schema.find("maxProperties"); mp != schema.end() && value.size() > mp->get<std::size_t>())
+        fail(path, "allows at most " + std::to_string(mp->get<std::size_t>()) + " properties");
 
     const auto props      = schema.find("properties");
     const auto additional = schema.find("additionalProperties");
@@ -113,9 +119,13 @@ void validate(const json& schema, const json& value, const std::string& path)
         if (auto mx = schema.find("maximum"); mx != schema.end() && d > mx->get<double>())
             fail(path, "must be <= " + mx->dump());
     }
-    if (value.is_string())
-        if (auto ml = schema.find("minLength"); ml != schema.end() && value.get_ref<const std::string&>().size() < ml->get<std::size_t>())
+    if (value.is_string()) {
+        const std::size_t length = value.get_ref<const std::string&>().size();
+        if (auto ml = schema.find("minLength"); ml != schema.end() && length < ml->get<std::size_t>())
             fail(path, "is too short");
+        if (auto ml = schema.find("maxLength"); ml != schema.end() && length > ml->get<std::size_t>())
+            fail(path, "is longer than " + std::to_string(ml->get<std::size_t>()) + " bytes");
+    }
     if (value.is_object())
         validate_object(schema, value, path);
     if (value.is_array())

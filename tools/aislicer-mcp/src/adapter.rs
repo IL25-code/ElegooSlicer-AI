@@ -18,7 +18,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 
-use crate::core::{CallError, Core, Incoming};
+use crate::core::{CallError, Core, Incoming, read_token};
 
 /// Adapter-local tool, always listed, so a client that started before AISlicer can connect later.
 pub const STATUS_TOOL: &str = "aislicer_status";
@@ -97,10 +97,8 @@ impl Adapter {
             let core = match existing {
                 Some(core) => core,
                 None => {
-                    let token = std::fs::read_to_string(&self.0.cfg.token_file).map_err(|e| {
-                        CallError::Transport(format!("cannot read token file {}: {e}", self.0.cfg.token_file.display()))
-                    })?;
-                    Core::connect(&self.0.cfg.socket, token.trim(), self.0.events.clone()).await?
+                    let token = read_token(&self.0.cfg.token_file)?;
+                    Core::connect(&self.0.cfg.socket, &token, self.0.events.clone()).await?
                 }
             };
             let described = core.request("rpc.describe", json!({})).await?;

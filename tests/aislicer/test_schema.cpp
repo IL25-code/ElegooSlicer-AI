@@ -78,3 +78,21 @@ TEST_CASE("oneOf accepts exactly one matching form", "[AISlicer]")
     CHECK(error_of(plate_schema, {{"plate", "all"}}).empty());
     CHECK(error_of(plate_schema, {{"plate", "some"}}) == "$.plate: matches none of the allowed forms");
 }
+
+TEST_CASE("Length, count and integer magnitude limits are enforced", "[AISlicer]")
+{
+    const json schema = json::parse(R"({
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "maxLength": 3},
+        "map": {"type": "object", "maxProperties": 1},
+        "n": {"type": "integer"}
+      }
+    })");
+    CHECK(error_of(schema, {{"name", "abc"}}).empty());
+    CHECK(error_of(schema, {{"name", "abcd"}}) == "$.name: is longer than 3 bytes");
+    CHECK(error_of(schema, {{"map", {{"a", 1}, {"b", 2}}}}) == "$.map: allows at most 1 properties");
+    CHECK(error_of(schema, {{"n", 9007199254740992LL}}).empty());
+    CHECK_FALSE(error_of(schema, {{"n", 9007199254740993ULL}}).empty());
+    CHECK_FALSE(error_of(schema, {{"n", 1e300}}).empty());
+}

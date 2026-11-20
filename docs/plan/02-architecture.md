@@ -274,9 +274,21 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   - *Credentials and connection settings:* every key starting with `printhost_` or `print_host`
     (`print_host`, `print_host_webui`, `printhost_apikey`, `printhost_user`, `printhost_password`,
     `printhost_port`, `printhost_cafile`, `printhost_authorization_type`,
-    `printhost_ssl_ignore_revoke`). `settings.get` returns them redacted (`"<set>"`/`"<empty>"`),
-    `settings.search`/`describe` list them without values, and writes are denied. Printers are
-    configured by the user in the GUI only.
+    `printhost_ssl_ignore_revoke`), plus every key ending in `_serial_number`. `settings.get`
+    returns them redacted (`"<set>"`/`"<empty>"`), `settings.search`/`describe` list them without
+    values, and writes are denied. The keys that choose the connection (`host_type`,
+    `printer_agent`, `bbl_use_printhost`) are readable but not writable, so an agent cannot redirect
+    where prints go. Printers are configured by the user in the GUI only.
+  - *File settings:* `bed_custom_texture` and `bed_custom_model` name files AISlicer loads, so a new
+    value must pass the filesystem allowlist above.
+  - The confirmation dialog shows each new value (cut at 400 characters), not only the key.
+- **Resource limits.** One local client must not exhaust the app: at most 8 connections, `rpc.hello`
+  within 5 s, 16 concurrent calls per connection (`BUSY` beyond), 128 MiB of unread replies per
+  connection, JSON nesting depth 64, and every tool schema bounds its strings, arrays, objects and
+  integers (`|n| <= 2^53`). A connection that breaks a limit is closed or refused. The socket
+  directory must belong to the user and be closed to others; the token directory must not be
+  writable by others; the adapter sends the token only to a socket whose peer UID is its own and
+  only reads a token file that is the user's and mode 0600.
 - **Printing.** `printer.upload` with `start: true`, and `printer.start_print`, open an AISlicer-owned
   confirmation dialog showing printer, file, estimated time and filament. The prompt policy hook
   exempts this dialog by type. No answer within the timeout counts as declined. There is no setting

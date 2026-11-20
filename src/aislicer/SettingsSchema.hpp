@@ -29,8 +29,14 @@ std::optional<PresetType> preset_type_of(const std::string& key);
 // The definition of a key some preset stores; throws ToolError(INVALID_ARGUMENT) naming the key otherwise.
 const ConfigOptionDef& setting_def(const std::string& key);
 
-// Printer host credentials and addresses (printhost_*, print_host*): never read or written by an agent.
+// Printer host credentials, addresses and serial numbers (printhost_*, print_host*, *_serial_number):
+// never read or written by an agent.
 bool is_credential(const std::string& key);
+// Which connection the printer uses (host_type, printer_agent, bbl_use_printhost): read by an agent,
+// written only by the user, so an agent cannot redirect where prints are sent.
+bool is_connection_setting(const std::string& key);
+// Settings naming a file AISlicer loads (bed_custom_texture, bed_custom_model): the agent path policy applies.
+bool is_file_setting(const std::string& key);
 // Settings that run code on the host or the printer (post_process, *_gcode text): a human confirms writes.
 bool needs_confirmation(const ConfigOptionDef& def);
 

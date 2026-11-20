@@ -295,6 +295,8 @@ fn scenario(index: usize) {
     let rt = std::env::temp_dir().join(format!("aisl-e2e-{}", std::process::id()));
     let _ = fs::remove_dir_all(&rt);
     fs::create_dir_all(&rt).unwrap();
+    // AISlicer refuses a socket folder that others can reach.
+    fs::set_permissions(&rt, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let socket = rt.join("rpc.sock");
     let token = run.data.join("aislicer/mcp_token");
 

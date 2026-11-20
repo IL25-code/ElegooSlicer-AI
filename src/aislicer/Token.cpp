@@ -40,6 +40,10 @@ void make_private_dir(const std::string& dir)
 {
     if (::mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST)
         fail("Cannot create", dir);
+    // Another user who can write the folder could swap the token file between our checks.
+    struct stat st{};
+    if (::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid() || (st.st_mode & 022) != 0)
+        throw std::runtime_error("Refusing to use " + dir + ": it must be a folder owned by this user that others cannot write");
 }
 
 std::string random_hex()

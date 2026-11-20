@@ -38,7 +38,12 @@ target_sources(libslic3r_gui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Service.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/render/CanvasCapture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/AppTools.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/ModelAccess.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/ModelAccess.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/ModelTools.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/PartTools.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/PresetTools.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/ProjectTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/RenderTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/SettingsTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/SliceTools.cpp

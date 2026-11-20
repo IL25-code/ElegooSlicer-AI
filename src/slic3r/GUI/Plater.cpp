@@ -20598,7 +20598,7 @@ TriangleMesh Plater::combine_mesh_fff(const ModelObject& mo, int instance_id, st
 
 // BBS export with/without boolean, however, stil merge mesh
 #define EXPORT_WITH_BOOLEAN 0
-void Plater::export_stl(bool extended, bool selection_only, bool multi_stls, FileType file_type)
+void Plater::export_stl(bool extended, bool selection_only, bool multi_stls, FileType file_type, const wxString& path_given)
 {
     if (p->model.objects.empty()) { return; }
 
@@ -20614,8 +20614,9 @@ void Plater::export_stl(bool extended, bool selection_only, bool multi_stls, Fil
         break;
     }
 
-    wxString path;
-    if (multi_stls) {
+    wxString path = path_given; // AISlicer
+    if (!path.empty()) {
+    } else if (multi_stls) { // AISlicer
         wxDirDialog dlg(this, _L("Choose a directory"), from_u8(wxGetApp().app_config->get_last_dir()),
                         wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
         if (dlg.ShowModal() == wxID_OK) {

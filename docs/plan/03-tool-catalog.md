@@ -7,7 +7,7 @@ Pinned to upstream `3838002`.
 - **Names** are `domain.verb`. MCP clients that disallow dots get `domain_verb` from the adapter.
 - **Ids.** Objects, volumes and instances are addressed by their stable `ObjectID`
   (`ModelObject::id().id`, the same id `orca.host` exposes in `PluginHostModel.cpp:50,97,139`). Ids
-  survive reordering; stale ids return `CONFLICT`. Plates are 0-based indices. Filament slots are
+  survive reordering and undo; an id that names nothing in the current project returns `NOT_FOUND`. Plates are 0-based indices. Filament slots are
   1-based, as in the UI and the preset plugin API.
 - **Common optional inputs** on every tool: `timeout_ms` (integer), and on mutating tools
   `dry_run` (validate only, no change) where noted.
@@ -26,8 +26,8 @@ Pinned to upstream `3838002`.
 |---|---|---|---|---|
 | `app.info` | – | `version, upstream_commit, data_dir, gl {vendor, renderer, version}, mcp_protocol` | `PluginHostApp.cpp` `app_info`, `gl_info` logic | R |
 | `app.capabilities` | – | list of tool names, schema versions, feature flags (render available, printers enabled) | registry | R |
-| `project.undo` | `steps?: int=1` | `undo_stack_top` | `Plater::undo` (`Plater.hpp:651`) | M (no new snapshot) |
-| `project.redo` | `steps?: int=1` | `redo_stack_top` | `Plater::redo` (`:652`) | M (no new snapshot) |
+| `project.undo` | `steps?: int=1` | undo/redo labels | `Plater::undo` (`Plater.hpp:651`); `BUSY` while a job runs | M (no new snapshot) |
+| `project.redo` | `steps?: int=1` | undo/redo labels | `Plater::redo` (`:652`); `BUSY` while a job runs | M (no new snapshot) |
 | `project.history` | – | undo/redo labels | `Plater::undo_redo_string_getter` (`:655`) | R |
 
 ## Settings and presets
@@ -36,27 +36,27 @@ Pinned to upstream `3838002`.
 |---|---|---|---|---|
 | `settings.search` | `query: string, preset_type?: enum(print|filament|printer), mode?: enum(simple|advanced|develop), limit?: int=25` | `[{key, label, category, preset_type, type, sidetext}]` | `print_config_def` walk; matching on key, label, full_label, tooltip | R |
 | `settings.describe` | `keys: string[]` | per key: generated JSON Schema, `tooltip, category, mode, min, max, enum_values, enum_labels, default, preset_type` | `ConfigOptionDef` (`Config.hpp:2315`) | R |
-| `settings.get` | `keys: string[], scope?: {preset_type, filament_slot?} | {object_id, volume_id?, layer_range?: [z0,z1]}` | `{key: {value, is_dirty, inherited_from}}`; credential keys (`printhost_*`, `print_host*`) come back as `"<set>"`/`"<empty>"` (02 §6) | `PresetCollection::get_edited_preset().config`; `ModelObject/ModelVolume::config` | R |
-| `settings.set` | `values: {key: string|number|bool|array}, scope?: same as get, dry_run?: bool` | `{applied: {key: {previous, value}}, side_effects: [key]}` | presets: `Tab::apply_preset_config_values` (`Tab.cpp:1707`); per object/part/range: `ModelConfig` set with `set_deserialize_strict`, then `Plater::changed_object` | M (presets: no snapshot, see 02 §8) |
+| `settings.get` | `keys: string[], scope?: {preset_type} | {object_id, volume_id?, layer_range?: [z0,z1]}` | presets: `{key: {value, preset_type, preset, is_dirty}}`; objects: `{key: {value, is_set, inherited_from?: object|presets}}`; credential keys (`printhost_*`, `print_host*`) come back as `"<set>"`/`"<empty>"` (02 §6) | `PresetCollection::get_edited_preset().config`; `ModelObject/ModelVolume::config`, `layer_config_ranges` | R |
+| `settings.set` | `values: {key: string|number|bool|array}, scope?: same as get, dry_run?: bool` | `{applied: {key: {previous, value}}, side_effects: [key]}` | presets: `Tab::apply_preset_config_values` (`Tab.cpp:1707`); per object/part/range: the keys `SettingsFactory::get_options` offers (plus `layer_height` for a range; `extruder` goes through `model.set_filament`), parsed with `set_deserialize_strict`, then `ObjectList::object_config_options_changed` and `Plater::changed_object` | M (presets: no snapshot, see 02 §8) |
 | `settings.reset` | `keys: string[], scope?` | as `set` | presets: write the selected (saved) preset value through `apply_preset_config_values`; objects: erase key from `ModelConfig` | M |
-| `settings.dirty` | `preset_type?` | `[key]` | `PresetCollection::current_dirty_options` (`Preset.hpp:898`) | R |
-| `presets.list` | `preset_type: enum(print|filament|printer), compatible_only?: bool=true` | `[{name, is_system, is_user, is_visible, is_compatible, is_selected}]` | `PresetCollection` iteration | R |
-| `presets.active` | – | `{printer, print, filaments: [{slot, name, color}]}` | `PresetBundle::filament_presets` and collections | R |
-| `presets.select` | `preset_type, name: string, filament_slot?: int, on_unsaved?: enum(fail|transfer|discard)=fail` | `{selected}` | `Tab::select_preset` (`Tab.cpp:7537`), filament slot binding as in `PluginHostPresets.cpp` `bind_filament_target` | M (preset) |
-| `presets.save` | `preset_type, name?: string (save as), detach?: bool=false` | `{name}` | `PresetCollection::save_current_preset` (`Preset.hpp:704`) via the Tab save path *(Tab::save_preset unverified)* | M |
-| `presets.discard_changes` | `preset_type` | – | edited preset reset *(function unverified)* | M |
-| `presets.compare` | `preset_type, a: string, b: string` | `[{key, a, b}]` | `DynamicPrintConfig::diff` on the two presets' configs | R |
-| `presets.delete` | `preset_type, name` | – | `PresetCollection::delete_preset` *(unverified)*; requires human confirmation | M |
-| `filaments.set_count` | `count: int` | `{slots}` | Plater filament count change *(function unverified)* | M |
-| `filaments.set_color` | `slot: int, color: "#RRGGBB"` | – | `filament_colour` setting via `settings.set` | M |
+| `settings.dirty` | `preset_type?` | `{type: {preset, keys}}` | `PresetCollection::current_dirty_options` (`Preset.hpp:898`) | R |
+| `presets.list` | `preset_type: enum(print|filament|printer), compatible_only?: bool=true, limit?: int=1000` | `{presets: [{name, alias, inherits, is_system, is_user, is_project, is_default, is_compatible, is_selected}], truncated}` | `PresetCollection` iteration of visible presets | R |
+| `presets.active` | – | `{printer, print, filaments: [{slot, name, color}], dirty: {printer, print, filament}}` | `PresetBundle::filament_presets`, `project_config` `filament_colour` and collections | R |
+| `presets.select` | `preset_type, name: string, filament_slot?: int=1, on_unsaved?: enum(fail|transfer|discard)=fail` | `{selected, changed}` | printer and filament: the sidebar `PlaterPresetComboBox`'s own `wxEVT_COMBOBOX`, so `Plater::priv::on_select_preset` and `Tab::select_preset` (`Tab.cpp:7537`) run unchanged; print: `Tab::select_preset`, as the print tab's `TabPresetComboBox` calls it. Edits it would drop (its own type's, and dependent presets that become incompatible, as `Tab::select_preset` decides) are resolved first: `fail` returns `CONFLICT` with the keys, `discard` is `discard_current_changes`, `transfer` is `Tab::cache_config_diff` then discard (refused, as the dialog does, for printers and for a filament of another `filament_type`) | M (preset) |
+| `presets.save` | `preset_type, name?: string (save as), detach?: bool=false, overwrite?: bool=false` | `{name}` | `Tab::save_preset(name, detach)` (`Tab.hpp:386`) after the Save dialog's `check_preset_name` (`SavePresetDialog.hpp:36`); another existing preset's name needs `overwrite` | M (preset) |
+| `presets.discard_changes` | `preset_type?` (default all) | `{discarded: [type]}` | `PresetCollection::discard_current_changes`, then `GUI_App::load_current_presets` | M (preset) |
+| `presets.compare` | `preset_type, a: string, b: string` | `{differences: [{key, a, b}]}` | `DynamicPrintConfig::diff` on the two presets' configs | R |
+| `presets.delete` | `preset_type, name` | `{deleted}` | `PresetCollection::delete_preset` (`Preset.hpp:728`) of a user or project preset that is not selected and that nothing inherits; requires human confirmation | M (preset) |
+| `filaments.set_count` | `count: int` | `{filaments}` | the sidebar's + and - buttons: `Sidebar::add_filament`, `delete_filament` (`Plater.hpp:219`) | M (preset) |
+| `filaments.set_color` | `slot: int, color: "#RRGGBB"` | `{filaments}` | the colour picker's `PlaterPresetComboBox::sync_colour_config` (`filament_colour` in `project_config`, not a preset setting) and `EVT_FILAMENT_COLOR_CHANGED` | M (preset) |
 
 ## Project
 
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
-| `project.new` | `discard_unsaved?: bool=false` | – | `Plater::new_project(skip_confirm, silent)` (`Plater.hpp:382`) | M (project separator) |
-| `project.open` | `path: string, load?: enum(all|geometry_only)=all, trust_project_gcode?: bool=false` | `project_state` | `Plater::load_project` (`:384`) / `load_files` with `LoadStrategy` | M |
-| `project.save` | `path?: string (save as), overwrite?: bool=false` | `{path}` | `Plater::export_3mf(path, ...)` (`:604`) then project path update *(exact sequence unverified)* | R (file only) |
+| `project.new` | `discard_unsaved?: bool=false` | – | `Plater::new_project(skip_confirm, silent)` (`Plater.hpp:382`); `CONFLICT` while the project or its presets have unsaved changes, unless `discard_unsaved` | M (project separator) |
+| `project.open` | `path: string, load?: enum(all|geometry_only)=all, discard_unsaved?: bool=false, trust_project_gcode?: bool=false` | `project_state` | `all`: `Plater::load_project` (`:384`), after the 3MF's presets are read with `Model::read_from_archive(LoadConfig)` and checked with `PresetBundle::validate_presets` and `different_settings_to_system` (load_project ignores the answers of its own "Modified G-code" prompts, so the check comes first): customized presets or changed code settings return `CONFIRMATION_REQUIRED` unless trusted, and are shown to the user when trusted. `geometry_only`: `load_files(LoadModel)`, one undo step | M |
+| `project.save` | `path?: string (save as), overwrite?: bool=false` | `{path}` | `Plater::set_project_filename(path)` then `save_project(false)`; the old name is restored when the save fails | R (file only) |
 | `project.state` | `include?: enum(objects|plates|presets|all)=all` | object tree (objects, volumes with type, instances with transform, per-object config keys, painted flags), plates, active presets, dirty flags, project path | `Plater::model()`, `get_partplate_list` | R |
 
 ## Model
@@ -64,27 +64,27 @@ Pinned to upstream `3838002`.
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
 | `model.import` | `paths: string[], as_single_object?: bool=false, plate?: int, auto_arrange?: bool=true, repair?: bool=true` | `{objects: [{object_id, name, volumes, bbox}]}` | `Plater::load_files(paths, LoadStrategy::LoadModel, ask_multi=false)` (`Plater.hpp:462`), prompt rules for the import dialogs | M |
-| `model.delete` | `object_ids: int[]` or `all: true` | – | `Plater::delete_object_from_model` (`:563`), `delete_all_objects_from_model` (`:564`) | M |
+| `model.delete` | `object_ids: int[]` or `all: true` | – | select + `Plater::remove_selected` (the Delete key; `delete_object_from_model` leaves the object list entries behind), `all`: `delete_all_objects_from_model` (`:564`) | M |
 | `model.duplicate` | `object_id, count: int=1, arrange?: bool=true` | `{instance_ids}` | select + `Plater::increase_instances(count)` (`:567`) | M |
-| `model.clone` | `object_ids` | `{object_ids}` | select + `Plater::clone_selection` (`:779`) | M |
+| `model.clone` | `object_ids, count?: int=1` | `{object_ids}` | select + `Selection::clone(count)` (`Plater::clone_selection` only opens the Clone dialog) | M |
 | `model.fill_plate` | `object_id` | `{instance_ids}` | `Plater::fill_bed_with_instances` (`:571`) | M |
-| `model.transform` | `target: {object_id, instance_id?} | {volume_id}, translate?: [x,y,z], rotate_deg?: [x,y,z], scale?: number|[x,y,z], size_mm?: [x,y,z], mirror?: enum(x|y|z), mode?: enum(absolute|relative)=relative, drop_to_bed?: bool=true` | new transform, bbox | `ModelInstance::set_offset/set_rotation/set_scaling_factor`, `ModelVolume` equivalents, `Plater::mirror` (`:783`), then `Plater::changed_object` (`:623`) | M |
+| `model.transform` | `target: {object_id, instance_id?} | {volume_id}, translate?: [x,y,z], rotate_deg?: [x,y,z], scale?: number|[x,y,z], size_mm?: [x,y,z], mirror?: enum(x|y|z), mode?: enum(absolute|relative)=relative` | `{object}` | the Selection's `mirror/rotate/scale/translate` then `GLCanvas3D::do_mirror/do_rotate/do_scale/do_move`, as the manipulation panel does; objects stay on the bed (`changed_object` always drops them), so there is no `drop_to_bed` | M |
 | `model.lay_flat` | `object_id, face?: enum(largest|lowest_cg)=largest` or `normal: [x,y,z]` | new rotation | new code (rotation from chosen face normal), same result as the flatten gizmo | M |
 | `model.auto_orient` | `object_ids?: int[] (default all)` | rotations | select + `Plater::orient()` (`:740`), job waited | M |
-| `model.arrange` | `plate?: int|"all", spacing?: number, allow_rotation?: bool` | positions | `Plater::arrange()` (`:739`), arrange settings *(unverified names)* | M |
-| `model.split` | `object_id, into?: enum(objects|parts)=objects` | new ids | `Plater::split_object(obj_idx)` (`:785`), `split_volume` (`:786`) | M |
-| `model.merge` | `object_ids` | `{object_id}` | ObjectList merge *(function unverified)* | M |
-| `model.rename` | `object_id|volume_id, name` | – | `ModelObject::name` + ObjectList refresh | M |
+| `model.arrange` | `plate?: int|"all"` | positions | `Plater::arrange()` (`:739`) with the arrange settings the GUI's arrange dialog keeps (no spacing or rotation input), job waited | M |
+| `model.split` | `object_id, into?: enum(objects|parts)=objects` | new ids | select + `Plater::split_object()` (`:785`; the `split_object(obj_idx)` overload is declared but not defined), `split_volume` (`:786`) | M |
+| `model.merge` | `object_ids` | `{object_id}` | select + `ObjectList::merge(true)` | M |
+| `model.rename` | `object_id|volume_id, name` | – | the object list's rename: `ObjectDataViewModel::SetName`, then `ObjectList::update_name_in_model` | M |
 | `model.set_printable` | `object_id, instance_id?, printable: bool` | – | `ModelInstance::printable` + `changed_object` | M |
-| `model.add_part` | `object_id, type: enum(part|negative|modifier|support_enforcer|support_blocker), shape: {primitive: enum(box|cylinder|sphere|slab), size: [x,y,z]} | {path: string}, transform?` | `{volume_id}` | primitive: `ObjectList::load_generic_subobject(type_name, ModelVolumeType, interactive=false)` (`GUI_ObjectList.hpp:322`); file: `ObjectList::load_modifier` (`:320`) | M |
-| `model.delete_part` | `volume_id` | – | ObjectList delete of a subobject *(function unverified)* | M |
-| `model.set_part_type` | `volume_id, type` | – | `ModelVolume::set_type` + ObjectList refresh *(unverified)* | M |
-| `model.height_ranges` | `object_id, ranges: [{z_min, z_max, settings: {key: value}}]` (replaces) | ranges with ids | `ModelObject::layer_config_ranges`, ObjectList layer items (`add_layer_range_after_current`, `:407`) | M |
-| `model.set_filament` | `object_id|volume_id, slot: int` | – | `ObjectList::set_extruder_for_selected_items` (`:500`) | M |
+| `model.add_part` | `object_id, type: enum(part|negative|modifier|support_enforcer|support_blocker), shape: {primitive: enum(box|cylinder|sphere|slab|cone|disc|torus), size?: [x,y,z]} | {path: string}` | `{volume_id, object}` | primitive: `ObjectList::load_generic_subobject(type_name, ModelVolumeType, interactive=false)` (`GUI_ObjectList.hpp:322`), placed as the menu places it, `size` scales its bounding box; file: `ObjectList::load_modifier` (`:320`) and the rest of `load_subobject` without its file dialog. Place it afterwards with `model.transform` and its `volume_id` | M |
+| `model.delete_part` | `volume_id` | – | select + `Plater::remove_selected` (the Delete key); the last solid part and the solid and negative parts of a cut object are refused with `PRECONDITION_FAILED` | M |
+| `model.set_part_type` | `volume_id, type` | – | `ObjectList::change_part_type` without its dialog: the same checks, `ModelVolume::set_type`, `reorder_volumes_and_get_selection` | M |
+| `model.height_ranges` | `object_id, ranges: [{z_min, z_max, settings?: {key: value}}]` (replaces) | `{object}` | `ModelObject::layer_config_ranges` from `get_default_layer_config` plus the settings, then the object list's layer items rebuilt (`GetLayerRootItem`, `add_layer_root_item`) | M |
+| `model.set_filament` | `object_id|volume_id, slot: int` | – | select + `ObjectList::set_extruder_for_selected_items` (`:500`) | M |
 | `model.cut` | `object_id, instance_id?, plane: {point: [x,y,z], normal: [x,y,z]} | {z: number}, keep: enum(upper|lower|both)=both, connectors?: none` | new object ids | `Plater::cut(obj_idx, instance_idx, plane_points, ModelObjectCutAttributes)` (`:576`) | M |
 | `model.add_text` | `object_id?` (none = new object), `text: string, font?: string, height_mm: number, depth_mm: number, type: enum(part|negative|modifier)=part, placement: {point: [x,y,z], normal: [x,y,z]} | {on_plate: [x,y]}` | `{volume_id}` | placeholder, M6: text volumes built by `GLGizmoEmboss` jobs *(no non-interactive API identified)* | M |
 | `model.edit_text` | `volume_id`, any `model.add_text` field | – | placeholder, M6 | M |
-| `model.export_stl` | `path, object_ids?: int[], separate?: bool` | `{paths}` | `Plater::export_stl` (`:599`) with path argument | R (file only) |
+| `model.export_stl` | `path, object_ids?: int[], separate?: bool, overwrite?: bool=false` | `{paths}` | `Plater::export_stl` (`:599`) with its `path` argument (upstream-hooks.md) | R (file only) |
 
 ## Painting (semantic gizmo equivalents)
 

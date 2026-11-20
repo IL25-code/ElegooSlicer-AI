@@ -33,7 +33,8 @@ git diff --stat <upstream base> -- . ':!docs' ':!src/aislicer' ':!tests/aislicer
 | `src/slic3r/GUI/GUI_App.cpp` | include `aislicer/Service.hpp`; `AISlicer::start()` after `post_init()`; `AISlicer::stop()` first in `OnExit` | Starts and stops the RPC server (gated on `AISLICER_MCP=1`) |
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::export_gcode_to(path)` | `export_gcode()` without its file dialog: the same early returns (including the invalid-configuration check of `update_restart_background_process`), export status and `priv::export_gcode` call (an option A extraction, 02 §1.2) |
 | `src/slic3r/GUI/GLCanvas3D.hpp` | declaration of `GLCanvas3D::render_offscreen(w, h, rgba)` | Offscreen capture for `render.*`. The body is in `src/aislicer/render/CanvasCapture.cpp`: as a member it can call the private `_render_scene()`, and no upstream source file changes ([spike](spikes/preview-capture.md)) |
-| `localization/i18n/list.txt` | `src/aislicer/tools/SettingsTools.cpp` | Its confirmation dialog strings are extracted for translation |
+| `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | `Plater::export_stl` takes an optional `path` (a folder for `multi_stls`), used instead of its file dialog | `model.export_stl` writes where the agent says, through the same export code |
+| `localization/i18n/list.txt` | `src/aislicer/tools/SettingsTools.cpp`, `PresetTools.cpp`, `ProjectTools.cpp` | Their confirmation dialog strings are extracted for translation |
 
 ## Reached without a hook
 
@@ -49,5 +50,23 @@ These upstream behaviours are used as they are:
   class (`SlicingProcessCompletedEvent`, and `SlicingStatusEvent` for progress) and lets every event
   through to the Plater. An export runs the background process again and ends with the same event;
   a failed export carries an `ExportError`.
-- **Settings**: `Tab::apply_preset_config_values`, upstream's transactional batch write.
+- **Settings**: `Tab::apply_preset_config_values`, upstream's transactional batch write. Object,
+  part and height-range settings: the `ModelConfig` itself, then
+  `ObjectList::object_config_options_changed` and `Plater::changed_object`.
 - **Import**: `Plater::load_files`.
+- **Projects**: `Plater::new_project`, `load_project`, and `save_project` after
+  `set_project_filename` (Save As without its dialog).
+- **Model and parts**: the Selection and `GLCanvas3D::do_move/do_rotate/do_scale/do_mirror` as the
+  manipulation panel uses them; `Selection::clone`; `Plater::arrange`, `orient`,
+  `fill_bed_with_instances`, `increase_instances`, `split_object`, `split_volume`,
+  `remove_selected`; the object list's `load_generic_subobject`, `load_modifier`, `merge`,
+  `set_extruder_for_selected_items`, `reorder_volumes_and_get_selection`, `add_layer_root_item`.
+- **Presets**: `presets.select` sends the sidebar combo box its own `wxEVT_COMBOBOX`, so
+  `Plater::priv::on_select_preset` runs unchanged; a print preset, whose box is the print tab's
+  `TabPresetComboBox`, goes to `Tab::select_preset` as that box does; unsaved edits are first resolved with
+  `Tab::cache_config_diff` and `PresetCollection::discard_current_changes`, which is what the
+  Unsaved Changes dialog's Transfer and Discard do. Saving uses `Tab::save_preset(name, detach)`
+  after the Save dialog's own `check_preset_name`. Filament slots: `Sidebar::add_filament`,
+  `delete_filament`, `PlaterPresetComboBox::sync_colour_config`.
+- **Change notifications**: a `wxTimer` in the EventHub compares the undo stack and the preset
+  selection with the last look (02 §9).

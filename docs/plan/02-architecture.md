@@ -324,10 +324,15 @@ Every successful result also carries `diagnostics[]` (captured prompts and warni
   (`Plater.hpp:983`). The constructor takes one snapshot and suppresses the nested snapshots that
   Plater functions take internally, so one tool call is one undo step, labelled so the user sees which
   steps came from the agent.
-- Caveat for job-based tools (`model.arrange`, `model.auto_orient`, `model.fill_plate`): these run as
-  Plater Jobs that finish after the UI callable returns, and the jobs take their own snapshot. For
-  these tools the action does not wrap a `TakeSnapshot` and relies on the job's snapshot; the M2 test
-  "one call = one undo step" verifies this per tool.
+- Job-based tools (`model.arrange`, `model.auto_orient`, `model.fill_plate`) run Plater Jobs that
+  finish after the UI callable returns. Their snapshot is taken synchronously by `Plater::arrange`,
+  `orient` and `fill_bed_with_instances` before the job starts, not by the job, so the tool opens its
+  `AI: <tool>` snapshot around that call and folds the inner one in. A job's `finalize` can still
+  take a snapshot on the UI thread after that (the fill job's "Add selected to list"), so snapshots
+  stay suppressed until the job worker is idle. The RPC thread waits for that; undo and redo refuse
+  with `BUSY` while a job runs.
+- Preset tools (`presets.*`, `filaments.*`, `settings.*` with a preset scope) take no snapshot.
+  `settings.*` with an object, part or height-range scope changes the model and takes one.
 - Snapshots cover Model, Selection, gizmo state and the plate list
   (`UndoRedo.hpp:140-142`). Preset edits are not in the undo stack upstream, in the GUI either.
   Settings tools therefore return `previous` values, and `settings.set` accepts the same payload to

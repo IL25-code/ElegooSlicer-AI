@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// settings.* tools, preset scope (docs/plan/03-tool-catalog.md, "Settings and presets").
+// settings.* tools on presets and on objects, parts and height ranges (docs/plan/03-tool-catalog.md,
+// "Settings and presets").
 #include "Tools.hpp"
+
+#include "ModelAccess.hpp"
 
 #include "../AutomationScope.hpp"
 #include "../Dispatcher.hpp"
@@ -9,16 +12,20 @@
 #include "../SettingsSchema.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <exception>
 #include <libslic3r/Config.hpp>
+#include <libslic3r/Model.hpp>
 #include <libslic3r/Utils.hpp>
 #include <libslic3r/Preset.hpp>
 #include <libslic3r/PresetBundle.hpp>
 #include <libslic3r/PrintConfig.hpp>
 #include <slic3r/GUI/format.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
+#include <slic3r/GUI/GUI_ObjectList.hpp>
 #include <slic3r/GUI/I18N.hpp>
+#include <slic3r/GUI/Plater.hpp>
 #include <slic3r/GUI/Tab.hpp>
 
 #include <boost/log/trivial.hpp>
@@ -40,40 +47,33 @@ const json PRESET_TYPE_ENUM = json::array({"print", "filament", "printer"});
 
 json scope_schema()
 {
-    return {{"type", "object"},
-            {"required", {"preset_type"}},
-            {"properties", {{"preset_type", {{"enum", PRESET_TYPE_ENUM}}}}},
-            {"additionalProperties", false},
-            {"description", "The edited preset of this type (the one the settings tab shows). Default: the preset that owns each key."}};
+    const json range = {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", {{"type", "number"}, {"minimum", 0}, {"maximum", 10000}}}};
+    return {{"oneOf",
+             {{{"type", "object"},
+               {"required", {"preset_type"}},
+               {"properties", {{"preset_type", {{"enum", PRESET_TYPE_ENUM}}}}},
+               {"additionalProperties", false}},
+              {{"type", "object"},
+               {"required", {"object_id"}},
+               {"properties", {{"object_id", id_property("object")}, {"volume_id", id_property("part")}, {"layer_range", range}}},
+               {"additionalProperties", false}}}},
+            {"description", "The edited preset of a type (the one the settings tab shows); or an object, one of its parts "
+                            "(volume_id) or one of its height ranges (layer_range: [z_min, z_max]), as the object list's "
+                            "settings do. Default: the preset that owns each key."}};
 }
+
+bool model_scope(const json& args) { return args.contains("scope") && args["scope"].contains("object_id"); }
 
 json keys_schema() { return {{"type", "array"}, {"minItems", 1}, {"maxItems", 500}, {"items", {{"type", "string"}, {"maxLength", 200}}}}; }
 
-Preset::Type preset_enum(PresetType t)
-{
-    switch (t) {
-    case PresetType::Print: return Preset::TYPE_PRINT;
-    case PresetType::Filament: return Preset::TYPE_FILAMENT;
-    default: return Preset::TYPE_PRINTER;
-    }
-}
-
-PresetCollection& collection(PresetType t)
-{
-    PresetBundle& b = *GUI::wxGetApp().preset_bundle;
-    switch (t) {
-    case PresetType::Print: return b.prints;
-    case PresetType::Filament: return b.filaments;
-    default: return b.printers;
-    }
-}
+PresetCollection& collection(PresetType t) { return preset_collection(t); }
 
 // The owning preset type of `key`, checked against the call's scope.
 PresetType owner_in_scope(const std::string& key, const json& args)
 {
     setting_def(key); // unknown keys fail here
     const PresetType owner = *preset_type_of(key);
-    if (args.contains("scope") && parse_preset_type(args["scope"]["preset_type"]) != owner)
+    if (args.contains("scope") && args["scope"].contains("preset_type") && parse_preset_type(args["scope"]["preset_type"]) != owner)
         throw ToolError("INVALID_ARGUMENT",
                         "\"" + key + "\" is a " + preset_type_name(owner) + " setting, not a " +
                             args["scope"]["preset_type"].get<std::string>() + " setting",
@@ -89,6 +89,113 @@ json value_of(const ConfigOptionDef& def, const DynamicPrintConfig& config)
     if (is_credential(def.opt_key))
         return opt->serialize().empty() ? "<empty>" : "<set>";
     return to_json(def, *opt);
+}
+
+// The settings of one object, part or height range: what the object list's settings items hold.
+struct ModelTarget
+{
+    size_t            obj_idx = 0;
+    ModelObject*      object  = nullptr;
+    ModelVolume*      volume  = nullptr;
+    ModelConfig*      config  = nullptr;
+    ModelSettingsKind kind    = ModelSettingsKind::Object;
+};
+
+ModelTarget model_target(GUI::Plater& p, const json& scope)
+{
+    ModelTarget t;
+    t.obj_idx = object_index(p.model(), scope["object_id"]);
+    t.object  = p.model().objects[t.obj_idx];
+    t.config  = &t.object->config;
+    if (scope.contains("volume_id") && scope.contains("layer_range"))
+        throw ToolError("INVALID_ARGUMENT", "Pass volume_id or layer_range, not both");
+    if (scope.contains("volume_id")) {
+        const VolumeRef v = find_volume(p.model(), scope["volume_id"]);
+        if (v.object != t.object)
+            throw ToolError("INVALID_ARGUMENT", "The part is not part of this object");
+        if (!v.volume->is_model_part() && !v.volume->is_modifier())
+            throw ToolError("INVALID_ARGUMENT", "Only solid parts and modifiers have settings");
+        t.volume = v.volume;
+        t.config = &v.volume->config;
+        t.kind   = ModelSettingsKind::Part;
+    } else if (scope.contains("layer_range")) {
+        const double z_min = scope["layer_range"][0], z_max = scope["layer_range"][1];
+        t.config           = nullptr;
+        for (auto& [range, config] : t.object->layer_config_ranges)
+            if (std::abs(range.first - z_min) < 1e-6 && std::abs(range.second - z_max) < 1e-6)
+                t.config = &config;
+        if (t.config == nullptr)
+            throw ToolError("NOT_FOUND", "The object has no height range from " + std::to_string(z_min) + " to " + std::to_string(z_max));
+        t.kind = ModelSettingsKind::LayerRange;
+    }
+    return t;
+}
+
+// The list and the 3D view after an object's, part's or range's settings changed, as ObjectSettings
+// refreshes them.
+void model_settings_changed(GUI::Plater& p, const ModelTarget& t)
+{
+    if (t.kind != ModelSettingsKind::LayerRange)
+        GUI::wxGetApp().obj_list()->object_config_options_changed({t.object, t.volume});
+    p.changed_object(int(t.obj_idx));
+}
+
+json model_get(const json& args)
+{
+    GUI::Plater&              p       = plater();
+    const ModelTarget         t       = model_target(p, args["scope"]);
+    const DynamicPrintConfig  presets = GUI::wxGetApp().preset_bundle->full_config();
+    json                      out     = json::object();
+    for (const std::string key : args["keys"]) {
+        const ConfigOptionDef& def = setting_def(key);
+        if (const ConfigOption* own = t.config->get().option(key)) {
+            out[key] = {{"value", to_json(def, *own)}, {"is_set", true}};
+            continue;
+        }
+        const bool          from_object = t.kind != ModelSettingsKind::Object && t.object->config.has(key);
+        const ConfigOption* inherited   = from_object ? t.object->config.get().option(key) : presets.option(key);
+        out[key] = {{"value", inherited != nullptr ? value_of(def, from_object ? t.object->config.get() : presets) : json()},
+                    {"is_set", false},
+                    {"inherited_from", from_object ? "object" : "presets"}};
+    }
+    return {{"settings", out}};
+}
+
+json model_set(const json& args, CallContext& ctx)
+{
+    GUI::Plater&      p = plater();
+    const ModelTarget t = model_target(p, args["scope"]);
+    if (args["values"].contains("extruder") && t.kind != ModelSettingsKind::LayerRange)
+        throw ToolError("INVALID_ARGUMENT", "Set an object's or part's filament with model.set_filament", {{"key", "extruder"}});
+    const DynamicPrintConfig parsed  = model_settings(args["values"], t.kind);
+    json                     applied = json::object();
+    for (const std::string& key : parsed.keys())
+        applied[key] = {{"previous", value_of(setting_def(key), t.config->get())}, {"value", value_of(setting_def(key), parsed)}};
+    if (args.value("dry_run", false))
+        return {{"applied", applied}, {"dry_run", true}};
+    AutomationScope scope(ctx, "settings.set");
+    t.config->apply(parsed);
+    model_settings_changed(p, t);
+    return {{"applied", applied}, {"side_effects", json::array()}};
+}
+
+json model_reset(const json& args, CallContext& ctx)
+{
+    GUI::Plater&      p     = plater();
+    const ModelTarget t     = model_target(p, args["scope"]);
+    json              reset = json::object();
+    for (const std::string key : args["keys"]) {
+        setting_def(key); // unknown keys fail here
+        if (t.config->has(key))
+            reset[key] = {{"previous", value_of(setting_def(key), t.config->get())}, {"value", nullptr}};
+    }
+    if (reset.empty())
+        return {{"applied", reset}};
+    AutomationScope scope(ctx, "settings.reset");
+    for (const auto& [key, _] : reset.items())
+        t.config->erase(key);
+    model_settings_changed(p, t);
+    return {{"applied", reset}};
 }
 
 void register_search(Registry& registry)
@@ -152,6 +259,8 @@ void register_get(Registry& registry)
         ToolResult r;
         r.content = run_on_ui(
             [&] {
+                if (model_scope(args))
+                    return model_get(args);
                 json out = json::object();
                 // Computing the dirty list compares whole presets: once per preset type, not per key.
                 std::map<PresetType, std::vector<std::string>> dirty;
@@ -218,8 +327,10 @@ std::vector<Change> prepare(const json& args)
     return changes;
 }
 
-json apply(const json& args, CallContext& ctx)
+json set_settings(const json& args, CallContext& ctx)
 {
+    if (model_scope(args))
+        return model_set(args, ctx);
     const std::vector<Change> changes = prepare(args);
 
     std::vector<std::string> code_keys;
@@ -271,9 +382,7 @@ json apply(const json& args, CallContext& ctx)
     AutomationScope         scope(ctx);
     std::vector<PresetType> done;
     for (auto& [owner, values] : groups) {
-        GUI::Tab* tab = GUI::wxGetApp().get_tab(preset_enum(owner));
-        if (tab == nullptr)
-            throw ToolError("PRECONDITION_FAILED", std::string("The ") + preset_type_name(owner) + " settings tab is not available");
+        GUI::Tab* tab = &preset_tab(owner);
         try {
             tab->apply_preset_config_values(values);
             done.push_back(owner);
@@ -281,7 +390,7 @@ json apply(const json& args, CallContext& ctx)
             // The failing tab restored its own preset; put back the presets written before it.
             for (PresetType t : done) {
                 try {
-                    GUI::wxGetApp().get_tab(preset_enum(t))->apply_preset_config_values(undo[t]);
+                    preset_tab(t).apply_preset_config_values(undo[t]);
                 } catch (const std::exception& revert) {
                     BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: could not revert " << preset_type_name(t) << " settings: " << revert.what();
                 }
@@ -312,7 +421,9 @@ void register_set(Registry& registry)
                     "would: the preset becomes modified (unsaved). The whole batch is validated first; nothing changes "
                     "when any value is rejected. Values take the JSON form settings.describe shows, or Orca's text form "
                     "as a string. Settings that run code (post_process, *_gcode) need the user's confirmation on screen. "
-                    "To undo, call again with the returned previous values.";
+                    "To undo, call again with the returned previous values. With an object scope the settings go to the "
+                    "object, part or height range instead (the keys the object list's Add Settings offers), as one "
+                    "undo step.";
     t.read_only    = false;
     t.input_schema = {{"type", "object"},
                       {"required", {"values"}},
@@ -324,7 +435,74 @@ void register_set(Registry& registry)
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
         ToolResult r;
-        r.content = run_on_ui([&] { return apply(args, ctx); }, ctx, timeout_of(args, std::chrono::seconds(30)));
+        r.content = run_on_ui([&] { return set_settings(args, ctx); }, ctx, timeout_of(args, std::chrono::seconds(30)));
+        return r;
+    };
+    registry.add(std::move(t));
+}
+
+// Preset scope: the selected (saved) preset's values, written as settings.set writes.
+json preset_reset(const json& args, CallContext& ctx)
+{
+    json values = json::object();
+    for (const std::string key : args["keys"]) {
+        const PresetType    owner = owner_in_scope(key, args);
+        const ConfigOption* saved = collection(owner).get_selected_preset().config.option(key);
+        const ConfigOption* now   = collection(owner).get_edited_preset().config.option(key);
+        if (saved != nullptr && (now == nullptr || *saved != *now))
+            values[key] = saved->serialize();
+    }
+    if (values.empty())
+        return {{"applied", json::object()}, {"side_effects", json::array()}};
+    json set_args      = args;
+    set_args["values"] = values;
+    set_args.erase("keys");
+    return set_settings(set_args, ctx);
+}
+
+void register_reset(Registry& registry)
+{
+    ToolDef t;
+    t.name        = "settings.reset";
+    t.title       = "Reset settings";
+    t.description = "Undo unsaved edits of setting keys: the edited preset gets the saved preset's value back, as the "
+                    "settings tab's reset arrow does. With an object scope the keys are removed from the object, part "
+                    "or height range, which then uses the value it inherits, as one undo step.";
+    t.read_only    = false;
+    t.input_schema = {{"type", "object"},
+                      {"required", {"keys"}},
+                      {"properties", {{"keys", keys_schema()}, {"scope", scope_schema()}, {"timeout_ms", timeout_property()}}},
+                      {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext& ctx) {
+        ToolResult r;
+        r.content = run_on_ui([&] { return model_scope(args) ? model_reset(args, ctx) : preset_reset(args, ctx); }, ctx,
+                              timeout_of(args, std::chrono::seconds(30)));
+        return r;
+    };
+    registry.add(std::move(t));
+}
+
+void register_dirty(Registry& registry)
+{
+    ToolDef t;
+    t.name         = "settings.dirty";
+    t.title        = "Unsaved setting edits";
+    t.description  = "The setting keys with unsaved edits in the edited preset of each type, or of one type.";
+    t.input_schema = {{"type", "object"},
+                      {"properties", {{"preset_type", {{"enum", PRESET_TYPE_ENUM}}}, {"timeout_ms", timeout_property()}}},
+                      {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext& ctx) {
+        ToolResult r;
+        r.content = run_on_ui(
+            [&] {
+                json out = json::object();
+                for (PresetType type : {PresetType::Print, PresetType::Filament, PresetType::Printer})
+                    if (!args.contains("preset_type") || parse_preset_type(args["preset_type"]) == type)
+                        out[preset_type_name(type)] = {{"preset", collection(type).get_edited_preset().name},
+                                                       {"keys", collection(type).current_dirty_options()}};
+                return json{{"dirty", out}};
+            },
+            ctx, timeout_of(args, std::chrono::seconds(30)));
         return r;
     };
     registry.add(std::move(t));
@@ -332,12 +510,33 @@ void register_set(Registry& registry)
 
 } // namespace
 
+PresetCollection& preset_collection(PresetType type)
+{
+    PresetBundle& b = *GUI::wxGetApp().preset_bundle;
+    switch (type) {
+    case PresetType::Print: return b.prints;
+    case PresetType::Filament: return b.filaments;
+    default: return b.printers;
+    }
+}
+
+GUI::Tab& preset_tab(PresetType type)
+{
+    const Preset::Type t   = type == PresetType::Print ? Preset::TYPE_PRINT : type == PresetType::Filament ? Preset::TYPE_FILAMENT : Preset::TYPE_PRINTER;
+    GUI::Tab*          tab = GUI::wxGetApp().get_tab(t);
+    if (tab == nullptr)
+        throw ToolError("PRECONDITION_FAILED", std::string("The ") + preset_type_name(type) + " settings tab is not available");
+    return *tab;
+}
+
 void register_settings_tools(Registry& registry)
 {
     register_search(registry);
     register_describe(registry);
     register_get(registry);
     register_set(registry);
+    register_reset(registry);
+    register_dirty(registry);
 }
 
 } // namespace Slic3r::AISlicer

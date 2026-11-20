@@ -151,7 +151,7 @@ disabled then).
 
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
-| `render.model` | `plate?: int, camera?: enum(iso|top|bottom|front|rear|left|right)=iso | {eye: [x,y,z], target: [x,y,z]}, width?: int=1024, height?: int=768, show_bed?: bool=true, highlight?: {object_ids}` | PNG image + `{camera}` | `Camera` + `select_view` (`Plater.hpp:507`) for presets; `GLCanvas3D::render_thumbnail_framebuffer` (`GLCanvas3D.hpp:1321`) for plate renders; new `CanvasCapture` for free cameras | R |
+| `render.model` | `plate?: int, camera?: enum(iso|top|bottom|front|rear|left|right)=iso | {eye: [x,y,z], target: [x,y,z]}, width?: int=1024, height?: int=768, show_bed?: bool=true, highlight?: {object_ids}` | PNG image + `{camera}` | `GLCanvas3D::render_offscreen` with the plater `Camera`: `select_view` for presets, `Camera::look_at(eye, target, up)` for a free camera, zoomed with `zoom_to_box` to fit the objects seen from that direction; `highlight` sets the drawn volumes' `GLVolume::selected` flags (the selection look) for that one picture | R |
 | `render.preview` | `plate?: int, layers?: {from: int, to: int} | {z_from_mm, z_to_mm}, view_type?: enum(summary|feature_type|color_print|speed|height|width|volumetric_flow|layer_time|fan_speed|temperature|tool)=feature_type, camera?, width?, height?, show_travel?: bool=false, legend?: bool=true` | PNG image + legend as JSON | `GCodeViewer::set_layers_z_range` (`GCodeViewer.hpp:575`), `set_view_type` (`:531`, `libvgcode::EViewType`), preview canvas (`Plater::get_preview_canvas3D`, `Plater.hpp:728`), new `CanvasCapture` | R |
 | `render.paint` | `object_id, kind: enum(supports|seam|color|fuzzy_skin), camera?` | PNG | painting overlay rendered by entering the gizmo view state *(approach unverified)* | R |
 
@@ -269,9 +269,10 @@ What M1 implements of these schemas (each tool's `rpc.describe` entry is the exa
   payload under `result` when the job finished (`results`, one per plate, for all plates).
 - `export.gcode`: needs a sliced plate (`PRECONDITION_FAILED` otherwise) and waits for the file;
   returns `{path, bytes, plate}`.
-- `render.model` and `render.preview`: `camera` presets only, drawn offscreen with
-  `GLCanvas3D::render_offscreen` ([spike](spikes/preview-capture.md)); `render.model` frames the
-  current plate's objects, `render.preview` the toolpaths of the chosen layers. `render.preview`
-  refuses an unsliced plate (`PRECONDITION_FAILED`) rather than show the Preview tab, which would
-  start slicing. `plate`, `show_travel` and the legend come later.
+- `render.model` and `render.preview`: drawn offscreen with `GLCanvas3D::render_offscreen`
+  ([spike](spikes/preview-capture.md)), from a camera preset or, since M3, a free camera
+  `{eye, target}`; `render.model` frames the current plate's objects and takes `highlight` (M3),
+  `render.preview` frames the toolpaths of the chosen layers. `render.preview` refuses an unsliced
+  plate (`PRECONDITION_FAILED`) rather than show the Preview tab, which would start slicing.
+  `plate`, `show_bed`, `show_travel` and the legend come later.
 - `app.info` also reports `dialogs: {answered, shown}`.

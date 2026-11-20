@@ -2,13 +2,18 @@
 // render.model and render.preview (docs/plan/03-tool-catalog.md, "Rendering";
 // docs/plan/spikes/preview-capture.md). Both draw a canvas offscreen with a camera preset and
 // restore the camera, the visible tab and the preview's layer range and view type afterwards.
+#include "ModelAccess.hpp"
 #include "Tools.hpp"
 
 #include "../Dispatcher.hpp"
 #include "../Registry.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <libslic3r/BoundingBox.hpp>
+#include <libslic3r/Model.hpp>
+#include <libslic3r/Point.hpp>
+#include <slic3r/GUI/3DScene.hpp>
 #include <libslic3r/GCode/ThumbnailData.hpp>
 #include <libslic3r/GCode/Thumbnails.hpp>
 #include <libslic3r/PrintConfig.hpp>
@@ -28,9 +33,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -84,16 +91,54 @@ bool canvas_shown(GUI::Plater& p, bool preview) { return preview ? p.is_preview_
 // Preview tabs post the canvas switch to the Plater, so drawing happens in a later UI call.
 void select_tab(const wxString& id) { GUI::wxGetApp().mainframe->select_tab(id); }
 
-// Draws `canvas` framed on `box` from the preset `camera_name`, then puts the user's camera back.
-Image capture(GUI::Plater& p, GUI::GLCanvas3D& canvas, const std::string& camera_name, const BoundingBoxf3& box,
-              unsigned w, unsigned h)
+// The `camera` input: a preset name, or a free camera at `eye` looking at `target` (mm, world).
+json camera_property()
+{
+    const json point = {{"type", "array"}, {"items", {{"type", "number"}, {"minimum", -100000}, {"maximum", 100000}}}, {"minItems", 3}, {"maxItems", 3}};
+    return {{"oneOf",
+             json::array({{{"enum", CAMERAS}},
+                          {{"type", "object"},
+                           {"required", {"eye", "target"}},
+                           {"properties", {{"eye", point}, {"target", point}}},
+                           {"additionalProperties", false}}})},
+            {"default", "iso"}};
+}
+
+Vec3d to_vec3(const json& a) { return {a[0].get<double>(), a[1].get<double>(), a[2].get<double>()}; }
+
+// RPC thread: INVALID_ARGUMENT for a free camera whose eye is its target.
+void check_camera(const json& camera)
+{
+    if (camera.is_object() && (to_vec3(camera["eye"]) - to_vec3(camera["target"])).norm() < 1e-3)
+        throw ToolError("INVALID_ARGUMENT", "The camera's eye and target are the same point");
+}
+
+// Points the camera as `camera` says; the zoom frames `box` from that direction.
+void aim(GUI::Camera& camera, const json& spec, const BoundingBoxf3& box)
+{
+    if (spec.is_string()) {
+        camera.select_view(spec.get<std::string>());
+        if (box.defined)
+            camera.zoom_to_box(box);
+        return;
+    }
+    const Vec3d eye = to_vec3(spec["eye"]), target = to_vec3(spec["target"]);
+    // Looking straight up or down, Z cannot be the up direction.
+    const Vec3d up = std::abs((eye - target).normalized().z()) > 0.999 ? Vec3d::UnitY() : Vec3d::UnitZ();
+    camera.look_at(eye, target, up);
+    if (box.defined) {
+        camera.zoom_to_box(box); // also moves the target to the box centre, so aim again
+        camera.look_at(eye, target, up);
+    }
+}
+
+// Draws `canvas` framed on `box` from `camera_spec`, then puts the user's camera back.
+Image capture(GUI::Plater& p, GUI::GLCanvas3D& canvas, const json& camera_spec, const BoundingBoxf3& box, unsigned w, unsigned h)
 {
     GUI::Camera&      camera = p.get_camera();
     const GUI::Camera saved  = camera;
-    camera.select_view(camera_name);
     camera.set_viewport(0, 0, w, h);
-    if (box.defined)
-        camera.zoom_to_box(box);
+    aim(camera, camera_spec, box);
     std::vector<unsigned char> rgba;
     const bool                 ok = canvas.render_offscreen(w, h, rgba);
     camera                        = saved;
@@ -109,35 +154,49 @@ Image capture(GUI::Plater& p, GUI::GLCanvas3D& canvas, const std::string& camera
 ToolResult render_with(bool preview, CallContext& ctx, const std::function<ToolResult(GUI::Plater&)>& draw)
 {
     wxString user_tab; // empty: no switch
-    run_on_ui(
-        [&] {
-            // Showing the Preview tab slices an unsliced plate (Plater::priv::set_current_panel).
-            if (preview && !plater().get_partplate_list().get_curr_plate()->is_slice_result_valid())
-                throw ToolError("PRECONDITION_FAILED", "The plate is not sliced; call slice.start first");
-            if (!canvas_shown(plater(), preview)) {
-                user_tab = GUI::wxGetApp().mainframe->m_tabpanel->GetSelectedPageName();
-                select_tab(preview ? TAB_ID_PREVIEW : TAB_ID_PREPARE);
-            }
-            return json();
-        },
-        ctx);
-    json  content;
-    Image image;
-    run_on_ui(
-        [&] {
-            GUI::Plater&       p = plater();
-            Slic3r::ScopeGuard restore([&] {
-                if (!user_tab.empty())
-                    select_tab(user_tab);
-            });
-            if (!canvas_shown(p, preview))
-                throw ToolError("PRECONDITION_FAILED", std::string("AISlicer did not switch to the ") + (preview ? "Preview" : "Prepare") + " tab");
-            ToolResult r = draw(p);
-            content      = std::move(r.content);
-            image        = std::move(r.images.front());
-            return json();
-        },
-        ctx);
+    json     content;
+    Image    image;
+    // The tab switch reaches the canvas through posted events, and a switch posted by an earlier call
+    // (the previous render returning to the user's tab) may still be on its way, so each try asks for
+    // the tab in one UI call and draws in the next one if the canvas is shown by then.
+    for (int attempt = 0;; ++attempt) {
+        run_on_ui(
+            [&] {
+                // Showing the Preview tab slices an unsliced plate (Plater::priv::set_current_panel).
+                if (preview && !plater().get_partplate_list().get_curr_plate()->is_slice_result_valid())
+                    throw ToolError("PRECONDITION_FAILED", "The plate is not sliced; call slice.start first");
+                if (!canvas_shown(plater(), preview)) {
+                    if (user_tab.empty())
+                        user_tab = GUI::wxGetApp().mainframe->m_tabpanel->GetSelectedPageName();
+                    select_tab(preview ? TAB_ID_PREVIEW : TAB_ID_PREPARE);
+                }
+                return json();
+            },
+            ctx);
+        const bool drawn = run_on_ui(
+                               [&] {
+                                   GUI::Plater& p = plater();
+                                   if (!canvas_shown(p, preview))
+                                       return json(false);
+                                   Slic3r::ScopeGuard restore([&] {
+                                       if (!user_tab.empty())
+                                           select_tab(user_tab);
+                                   });
+                                   ToolResult r = draw(p);
+                                   content      = std::move(r.content);
+                                   image        = std::move(r.images.front());
+                                   return json(true);
+                               },
+                               ctx)
+                               .get<bool>();
+        if (drawn)
+            break;
+        if (attempt == 40) {
+            run_on_ui([&] { if (!user_tab.empty()) select_tab(user_tab); return json(); }, ctx);
+            throw ToolError("PRECONDITION_FAILED", std::string("AISlicer did not switch to the ") + (preview ? "Preview" : "Prepare") + " tab");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
     ToolResult r;
     r.content = std::move(content);
     r.images.push_back(std::move(image));
@@ -149,23 +208,44 @@ ToolDef model_tool()
     ToolDef t;
     t.name        = "render.model";
     t.title       = "Render the plate";
-    t.description = "PNG picture of the current plate's objects and bed in the 3D view from a camera preset. "
-                    "The user's view is left as it was.";
-    json props    = size_properties();
-    props["camera"] = {{"enum", CAMERAS}, {"default", "iso"}};
+    t.description = "PNG picture of the current plate's objects and bed in the 3D view, from a camera preset or a free "
+                    "camera ({eye, target} in mm), framed on the objects. highlight.object_ids draws those objects as "
+                    "selected and the others as not. The user's view and selection are left as they were.";
+    json props      = size_properties();
+    props["camera"] = camera_property();
+    props["highlight"] = {{"type", "object"},
+                          {"required", {"object_ids"}},
+                          {"properties", {{"object_ids", ids_property("object")}}},
+                          {"additionalProperties", false}};
     t.input_schema  = {{"type", "object"}, {"properties", props}, {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
-        const unsigned    w      = args.value("width", 1024);
-        const unsigned    h      = args.value("height", 768);
-        const std::string camera = args.value("camera", std::string("iso"));
+        const unsigned w      = args.value("width", 1024);
+        const unsigned h      = args.value("height", 768);
+        const json     camera = args.value("camera", json("iso"));
+        check_camera(camera);
         return render_with(false, ctx, [&](GUI::Plater& p) {
             GUI::GLCanvas3D& canvas = *p.get_view3D_canvas3D();
             BoundingBoxf3    box    = canvas.volumes_bounding_box(true);
             if (!box.defined)
                 box = p.get_partplate_list().get_curr_plate()->get_bounding_box();
+            // The highlight is the selection look, set on the drawn volumes only for this picture.
+            std::vector<std::pair<GLVolume*, bool>> saved;
+            Slic3r::ScopeGuard                      unmark([&] {
+                for (const auto& [volume, selected] : saved)
+                    volume->selected = selected;
+            });
+            if (args.contains("highlight")) {
+                const std::vector<size_t> idxs = object_indices(p.model(), args["highlight"]["object_ids"]);
+                for (GLVolume* v : canvas.get_volumes().volumes) {
+                    saved.emplace_back(v, bool(v->selected));
+                    v->selected = std::find(idxs.begin(), idxs.end(), size_t(v->object_idx())) != idxs.end();
+                }
+            }
             ToolResult r;
             r.images.push_back(capture(p, canvas, camera, box, w, h));
             r.content = {{"camera", camera}, {"width", w}, {"height", h}};
+            if (args.contains("highlight"))
+                r.content["highlight"] = args["highlight"];
             return r;
         });
     };
@@ -203,7 +283,7 @@ ToolDef preview_tool()
     t.description = "PNG picture of the sliced toolpaths of the current plate, optionally only some layers (1-based, "
                     "inclusive) or heights, coloured by a view type, from a camera preset. The user's view is left as it was.";
     json props          = size_properties();
-    props["camera"]     = {{"enum", CAMERAS}, {"default", "iso"}};
+    props["camera"]     = camera_property();
     props["view_type"]  = {{"enum", json::array()}, {"default", "feature_type"}};
     for (const auto& [name, type] : view_types())
         props["view_type"]["enum"].push_back(name);
@@ -220,8 +300,9 @@ ToolDef preview_tool()
     t.run = [](const json& args, CallContext& ctx) {
         const unsigned    w      = args.value("width", 1024);
         const unsigned    h      = args.value("height", 768);
-        const std::string camera = args.value("camera", std::string("iso"));
+        const json        camera = args.value("camera", json("iso"));
         const std::string view   = args.value("view_type", std::string("feature_type"));
+        check_camera(camera);
         return render_with(true, ctx, [&](GUI::Plater& p) {
             GUI::GLCanvas3D& canvas = *p.get_preview_canvas3D();
             GUI::GCodeViewer& viewer = canvas.get_gcode_viewer();

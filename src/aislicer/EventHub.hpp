@@ -21,7 +21,8 @@ struct JobStatus
     int           progress_pct = 0;
     std::string   status_text;
     std::string   error;
-    int           plate = -1;
+    int           plate = -1; // for a slice of all plates, the plate being sliced
+    bool          all   = false; // slices every plate (Slice all)
     std::string   path; // export target
     json          diagnostics = json::array();
 
@@ -34,7 +35,8 @@ void start_event_hub(std::function<void(const json& event)> notify);
 void stop_event_hub();
 
 // UI thread: the call has just started a job of this kind. Dialogs keep being answered until it ends.
-std::uint64_t begin_job(JobKind kind, int plate, const std::string& path = {});
+// A slice with `all` ends when the Plater has gone through every plate, not at the first plate's end.
+std::uint64_t begin_job(JobKind kind, int plate, const std::string& path = {}, bool all = false);
 // UI thread: the job ended without a completion event (it never started, or nothing needed doing).
 void end_job(JobKind kind, const std::string& state, const std::string& error = {});
 

@@ -361,6 +361,11 @@ and wakes `slice.wait` and `export.gcode` waiters on the RPC thread.
   (`event` `export.finished`); `EVT_EXPORT_FINISHED` is not needed.
 - A job that never starts (`reslice()` returns early: nothing changed, or the plate cannot be sliced)
   sends no event; `slice.start` ends it at once from the background process state.
+- Slice all sends one completion per plate: the Plater's handler selects the next plate and starts it
+  (or queues a completion for a plate that is already sliced). The hub's posted call runs after that
+  handler, so it keeps the job running while `Plater::is_background_process_slicing()` is true and
+  ends it after the last plate, on an error or on a cancel. A plate with objects left unsliced turns a
+  finished slice-all job into an error.
 - Model and preset changes are seen without a hook: a 400 ms `wxTimer` on the UI thread compares the
   undo stack (count and time of the topmost snapshot, which every model edit takes, the agent's and
   the user's alike) and the selected and dirty presets with the last look. A change sends

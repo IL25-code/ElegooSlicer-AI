@@ -5,6 +5,7 @@
 // aislicer://project/state resource). Everything here runs on the UI thread.
 #pragma once
 
+#include "../PlateSettings.hpp"
 #include "../Registry.hpp"
 
 #include <cstddef>
@@ -18,8 +19,9 @@ class ModelObject;
 class ModelVolume;
 class ModelInstance;
 namespace GUI {
+class PartPlate;
 class Plater;
-}
+} // namespace GUI
 } // namespace Slic3r
 
 namespace Slic3r::AISlicer {
@@ -70,6 +72,10 @@ json model_json(const Model& model);
 json object_list_json();
 // presets.active, and project.state's `presets`: printer, print, filament per slot, dirty flags.
 json active_presets();
+// plates.list, and project.state's `plates`: each plate's objects, slice state and plate settings.
+json plates_json(GUI::Plater& p);
+// A plate's settings as the Plate Settings dialog shows them.
+PlateSettings plate_settings_of(const GUI::PartPlate& plate);
 // The project.state document. `include`: objects, plates, presets or all.
 json project_state(GUI::Plater& p, const std::string& include = "all");
 // project.history: the undo and redo labels, nearest first.

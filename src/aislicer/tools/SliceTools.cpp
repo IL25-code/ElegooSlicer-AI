@@ -27,6 +27,7 @@
 
 #include <boost/filesystem/operations.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -35,16 +36,12 @@
 
 namespace Slic3r::AISlicer {
 
-namespace {
-
 json plate_property() { return {{"type", "integer"}, {"minimum", 0}, {"maximum", 1000}, {"description", "0-based plate index; default: the current plate"}}; }
-json job_id_property() { return {{"type", "integer"}, {"minimum", 0}}; }
 
-// UI thread. Selects `plate` when given and returns the current plate's index.
 int use_plate(GUI::Plater& p, const json& args)
 {
     GUI::PartPlateList& plates = p.get_partplate_list();
-    if (args.contains("plate")) {
+    if (args.contains("plate") && args["plate"].is_number()) {
         const int index = args["plate"];
         if (index >= plates.get_plate_count())
             throw ToolError("NOT_FOUND", "There is no plate " + std::to_string(index) + "; this project has " +
@@ -54,6 +51,10 @@ int use_plate(GUI::Plater& p, const json& args)
     }
     return plates.get_curr_plate_index();
 }
+
+namespace {
+
+json job_id_property() { return {{"type", "integer"}, {"minimum", 0}}; }
 
 // UI thread. slice.result for plate `index`.
 json slice_result(GUI::Plater& p, int index)
@@ -90,6 +91,17 @@ json slice_result(GUI::Plater& p, int index)
     GUI::GCodeViewer& viewer = p.get_preview_canvas3D()->get_gcode_viewer();
     if (index == p.get_partplate_list().get_curr_plate_index() && viewer.has_data())
         out["layers"] = viewer.get_layers_count();
+    out["sliced"] = true;
+    return out;
+}
+
+// UI thread. slice.result of every plate; a plate that is not sliced is {plate, sliced: false}.
+json all_results(GUI::Plater& p)
+{
+    json out = json::array();
+    for (int i = 0; i < p.get_partplate_list().get_plate_count(); ++i)
+        out.push_back(p.get_partplate_list().get_plate(i)->is_slice_result_valid() ? slice_result(p, i) :
+                                                                                    json{{"plate", i}, {"sliced", false}});
     return out;
 }
 
@@ -98,10 +110,13 @@ ToolDef start_tool()
     ToolDef t;
     t.name        = "slice.start";
     t.title       = "Start slicing";
-    t.description = "Slice a plate, as the Slice button does, and return at once with a job id. Follow it with "
-                    "slice.wait or slice.status. An already sliced, unchanged plate finishes immediately.";
+    t.description = "Slice a plate, as the Slice button does, or every plate (plate: \"all\"), as Slice all does, and "
+                    "return at once with a job id. Follow it with slice.wait or slice.status. An already sliced, "
+                    "unchanged plate finishes immediately.";
     t.read_only    = false;
-    t.input_schema = {{"type", "object"}, {"properties", {{"plate", plate_property()}}}, {"additionalProperties", false}};
+    t.input_schema = {{"type", "object"},
+                      {"properties", {{"plate", {{"oneOf", {plate_property(), {{"const", "all"}}}}}}}},
+                      {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
         ToolResult r;
         r.content = run_on_ui(
@@ -111,9 +126,10 @@ ToolDef start_tool()
                     throw ToolError("PRECONDITION_FAILED", "Nothing to slice; import a model first");
                 if (job_status(JobKind::Slice).running() || p.background_process().running())
                     throw ToolError("BUSY", "Slicing is already running", job_status(JobKind::Slice).to_json());
-                const int       index = use_plate(p, args);
+                const bool      all   = args.value("plate", json()) == "all";
+                const int       index = all ? 0 : use_plate(p, args);
                 AutomationScope scope(ctx);
-                begin_job(JobKind::Slice, index);
+                begin_job(JobKind::Slice, index, {}, all);
                 // A throw below must not leave the job running, or every later call would be BUSY.
                 Slic3r::ScopeGuard failed([] { if (std::uncaught_exceptions() > 0) end_job(JobKind::Slice, "error", "Slicing failed to start"); });
                 // What the Slice button does (MainFrame.cpp, m_slice_btn): leave gizmos, update, offer the
@@ -127,14 +143,15 @@ ToolDef start_tool()
                 PresetBundle* bundle = GUI::wxGetApp().preset_bundle; // get_printer_extruder_count() is not const
                 force_grouping = bundle != nullptr && bundle->is_bbl_vendor() && bundle->get_printer_extruder_count() == 2;
 #endif
-                if (!GUI::try_pop_up_before_slice(false, &p, p.get_partplate_list().get_curr_plate(), force_grouping)) {
+                if (!GUI::try_pop_up_before_slice(all, &p, p.get_partplate_list().get_curr_plate(), force_grouping)) {
                     end_job(JobKind::Slice, "cancelled", "The filament grouping dialog before slicing was not confirmed");
                     return job_status(JobKind::Slice).to_json();
                 }
-                GUI::SimpleEvent evt(GUI::EVT_GLTOOLBAR_SLICE_PLATE, &p);
+                GUI::SimpleEvent evt(all ? GUI::EVT_GLTOOLBAR_SLICE_ALL : GUI::EVT_GLTOOLBAR_SLICE_PLATE, &p);
                 p.GetEventHandler()->ProcessEvent(evt);
                 GUI::wxGetApp().mainframe->select_tab(wxString(TAB_ID_PREVIEW));
-                if (!p.background_process().running()) {
+                // Slice all may have queued the next plate instead of starting a sliced first one (Plater::reslice).
+                if (!p.background_process().running() && !(all && p.is_background_process_slicing())) {
                     // reslice() returned without starting: nothing to do, or the plate cannot be sliced.
                     if (p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
                         end_job(JobKind::Slice, "finished");
@@ -174,7 +191,8 @@ ToolDef wait_tool()
     ToolDef t;
     t.name         = "slice.wait";
     t.title        = "Wait for slicing";
-    t.description  = "Wait until the slicing job ends and return its final status, with the slice.result payload when it finished.";
+    t.description  = "Wait until the slicing job ends and return its final status, with the slice.result payload when it "
+                     "finished (result), or for a slice of all plates every plate's (results; an empty plate shows sliced: false).";
     t.input_schema = {{"type", "object"},
                       {"properties", {{"job_id", job_id_property()}, {"timeout_ms", {{"type", "integer"}, {"minimum", 1000}, {"maximum", 3600000}, {"default", 600000}}}}},
                       {"additionalProperties", false}};
@@ -182,9 +200,56 @@ ToolDef wait_tool()
         const JobStatus s = wait_job(JobKind::Slice, args.value("job_id", std::uint64_t(0)), timeout_of(args, std::chrono::minutes(10)), ctx);
         ToolResult r;
         r.content = s.to_json();
-        if (s.state == "finished")
+        if (s.state == "finished" && !s.all)
             r.content["result"] = run_on_ui([&] { return slice_result(plater(), s.plate); }, ctx);
+        else if (s.all && s.state != "cancelled")
+            r.content["results"] = run_on_ui([] { return all_results(plater()); }, ctx);
         return r;
+    };
+    return t;
+}
+
+ToolDef cancel_tool()
+{
+    ToolDef t;
+    t.name         = "slice.cancel";
+    t.title        = "Cancel slicing";
+    t.description  = "Stop the running slicing job, as the Cancel button of the slicing progress does, and return its final "
+                     "status once it has stopped.";
+    t.read_only    = false;
+    t.input_schema = {{"type", "object"}, {"properties", {{"job_id", job_id_property()}, {"timeout_ms", timeout_property()}}}, {"additionalProperties", false}};
+    t.run          = [](const json& args, CallContext& ctx) {
+        const JobStatus s = job_status(JobKind::Slice);
+        if (args.contains("job_id") && args["job_id"].get<std::uint64_t>() != s.job_id)
+            throw ToolError("NOT_FOUND", "No such slicing job; the latest is " + std::to_string(s.job_id));
+        const auto deadline = std::chrono::steady_clock::now() + timeout_of(args, std::chrono::seconds(10));
+        // A slice of all plates is idle for a moment between plates, while the next one is queued, so
+        // the stop is repeated until the job has ended.
+        for (;;) {
+            run_on_ui(
+                [] {
+                    // The progress notification's Cancel (Plater::priv::init_notification_manager).
+                    BackgroundSlicingProcess& bg = plater().background_process();
+                    if (!bg.idle())
+                        bg.stop();
+                    return json();
+                },
+                ctx);
+            if (s.job_id == 0) { // no agent job: a slice the user started was stopped
+                ToolResult r;
+                r.content = s.to_json();
+                return r;
+            }
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            try {
+                ToolResult r;
+                r.content = wait_job(JobKind::Slice, s.job_id, std::min(left, std::chrono::milliseconds(500)), ctx).to_json();
+                return r;
+            } catch (const ToolError& e) {
+                if (e.code() != "TIMEOUT" || left <= std::chrono::milliseconds(500))
+                    throw;
+            }
+        }
     };
     return t;
 }
@@ -273,6 +338,7 @@ void register_slice_tools(Registry& registry)
     registry.add(start_tool());
     registry.add(status_tool());
     registry.add(wait_tool());
+    registry.add(cancel_tool());
     registry.add(result_tool());
     registry.add(export_tool());
 }

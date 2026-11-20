@@ -14,6 +14,7 @@
 #include <libslic3r/PrintConfig.hpp>
 #include <slic3r/GUI/BackgroundSlicingProcess.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
+#include <slic3r/GUI/PartPlate.hpp>
 #include <slic3r/GUI/Plater.hpp>
 #include <slic3r/Utils/UndoRedo.hpp>
 
@@ -61,15 +62,38 @@ void finish_locked(JobKind kind, const std::string& state, const std::string& er
 
 void on_completed(SlicingProcessCompletedEvent::StatusType status, std::string error)
 {
-    const std::string state = status == SlicingProcessCompletedEvent::Finished  ? "finished" :
-                              status == SlicingProcessCompletedEvent::Cancelled ? "cancelled" :
-                                                                                  "error";
+    std::string state = status == SlicingProcessCompletedEvent::Finished  ? "finished" :
+                        status == SlicingProcessCompletedEvent::Cancelled ? "cancelled" :
+                                                                            "error";
+    // Slice all: the Plater's handler has started the next plate unless this was the last one or
+    // slicing stopped (Plater::priv::on_process_completed); a plate it could not start stays unsliced.
+    bool slicing_on   = false;
+    int  current      = -1;
+    int  not_sliced   = -1;
+    if (GUI::Plater* p = GUI::wxGetApp().plater()) {
+        GUI::PartPlateList& plates = p->get_partplate_list();
+        slicing_on                 = p->is_background_process_slicing();
+        current                    = plates.get_curr_plate_index();
+        for (int i = plates.get_plate_count() - 1; i >= 0; --i)
+            if (plates.get_plate(i)->has_printable_instances() && !plates.get_plate(i)->is_slice_result_valid())
+                not_sliced = i;
+    }
     json done[2];
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         // An export runs the background process again, so its completion is the export's.
         for (JobKind kind : {JobKind::Export, JobKind::Slice})
             if (job(kind).running()) {
+                if (kind == JobKind::Slice && job(kind).all && state == "finished") {
+                    if (slicing_on) {
+                        job(kind).plate = current;
+                        break;
+                    }
+                    if (not_sliced >= 0) {
+                        state = "error";
+                        error = "Plate " + std::to_string(not_sliced) + " could not be sliced; see slice.result";
+                    }
+                }
                 finish_locked(kind, state, error);
                 done[kind == JobKind::Slice ? 0 : 1] = job(kind).to_json();
                 break;
@@ -183,6 +207,8 @@ json JobStatus::to_json() const
         j["error"] = error;
     if (plate >= 0)
         j["plate"] = plate;
+    if (all)
+        j["all"] = true;
     if (!path.empty())
         j["path"] = path;
     if (!diagnostics.empty())
@@ -221,7 +247,7 @@ void stop_event_hub()
     g_changed.notify_all();
 }
 
-std::uint64_t begin_job(JobKind kind, int plate, const std::string& path)
+std::uint64_t begin_job(JobKind kind, int plate, const std::string& path, bool all)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     take_background_diagnostics();
@@ -231,6 +257,7 @@ std::uint64_t begin_job(JobKind kind, int plate, const std::string& path)
     j.state      = "running";
     j.plate      = plate;
     j.path       = path;
+    j.all        = all;
     set_background_hold(true);
     return j.job_id;
 }

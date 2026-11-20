@@ -3,6 +3,7 @@
 
 #include "libslic3r/Config.hpp"
 #include "libslic3r/PrintConfig.hpp"
+#include "libslic3r/ParameterUtils.hpp" // AISlicer: LayerPrintSequence
 #include <cstddef>
 #include <map>
 #include "libslic3r/Technologies.hpp"
@@ -584,6 +585,7 @@ public:
     void export_gcode(bool prefer_removable);
     void export_gcode_to(const boost::filesystem::path& output_path); // AISlicer: no file dialog
     void export_gcode_3mf(bool export_all = false);
+    int  export_gcode_3mf_to(const boost::filesystem::path& output_path, bool export_all); // AISlicer: no file dialog
     void send_gcode_finish(wxString name);
     void export_core_3mf();
     // Write the project to output_path as a copy: the project's file name, dirty state and model stay
@@ -641,6 +643,9 @@ public:
     void print_job_finished(wxCommandEvent &evt);
     void send_job_finished(wxCommandEvent& evt);
     void open_platesettings_dialog(wxCommandEvent& evt);
+    // AISlicer: the Plate Settings dialog's OK, for the current plate, without the dialog.
+    void apply_plate_settings(BedType bed_type, const std::vector<int>& first_layer_seq,
+                              const std::vector<LayerPrintSequence>& other_layers_seq, int print_seq_choice, int spiral_choice);
     void open_filament_map_setting_dialog(wxCommandEvent &evt);
     void on_change_color_mode(SimpleEvent& evt);
 	void eject_drive();

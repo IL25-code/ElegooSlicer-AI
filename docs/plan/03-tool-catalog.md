@@ -118,21 +118,24 @@ combine: enum(replace|add|subtract) = add
 
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
-| `plates.list` | – | `[{index, name, object_ids, sliced, printable, settings_overrides}]` | `PartPlateList` (`Plater.hpp:848`) | R |
-| `plates.add` | `name?` | `{index}` | `Plater::add_plate` (`:880`) | M |
-| `plates.delete` | `index` | – | `Plater::delete_plate` (`:882`) | M |
-| `plates.select` | `index` | – | `Plater::select_plate` (`:873`) | R (selection) |
-| `plates.move_objects` | `object_ids, to_plate` | – | PartPlateList instance assignment *(unverified)* | M |
-| `plates.set_settings` | `index, values: {bed_type?, print_sequence?, first_layer_print_sequence?, spiral_mode?, ...}` | – | plate config (dialog `open_platesettings_dialog`, `Plater.hpp:472`, replaced by arguments) *(fields unverified)* | M |
+| `plates.list` | – | `{plates: [{index, name, object_ids, locked, sliced, printable, settings: {bed_type, print_sequence, first_layer_print_sequence, other_layers_print_sequence, spiral_mode}}], current_plate}` (the same entries as `project.state`'s `plates`) | `PartPlateList`, `PartPlate::is_slice_result_valid`, `is_slice_result_ready_for_print` and the plate settings getters | R |
+| `plates.add` | `name?` | `{index}` | `Plater::add_plate` (the toolbar's Add plate; it selects the new plate), then `Plater::rename_plate`; `PRECONDITION_FAILED` at the plate cap (`can_add_plate`) | M |
+| `plates.delete` | `index` | `{plates}` | `Plater::delete_plate(index)`, which deletes the plate's objects too; the last plate is refused (`can_delete_plate`) | M |
+| `plates.select` | `index` | `{current_plate}` | `Plater::select_plate`, as a click on the plate | R (selection) |
+| `plates.move_objects` | `object_ids, to_plate` | `{plates}` | each instance moved by the difference of the plate origins (`PartPlate::get_origin`), through `Selection::translate` and `GLCanvas3D::do_move`, as dragging it onto the other plate does; plate membership follows the position. An instance on no plate is refused | M |
+| `plates.set_settings` | `index, name?, bed_type?: enum(default|<curr_bed_type values>), print_sequence?: enum(default|by layer|by object), first_layer_print_sequence?: slot[], other_layers_print_sequence?: [{from_layer, to_layer, sequence: slot[]}], spiral_mode?: enum(default|off)` | the plate's `plates.list` entry | new public `Plater::apply_plate_settings`, the Plate Settings dialog's OK handler moved out of `open_platesettings_dialog` (upstream-hooks.md); fields left out keep their value; bed types the printer model lists as unsupported are refused, as the dialog leaves them out. Turning spiral mode on is not offered: the plate's `set_spiral_vase_mode` asks the person to change related settings (`show_spiral_mode_settings_dialog`) | M |
+
+All plate tools except `plates.list` return `BUSY` while slicing runs (the GUI's plate buttons are
+disabled then).
 
 ## Slicing
 
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
-| `slice.start` | `plate?: int|"all"` (default current) | `{job_id}` immediately | `Plater::reslice()` (`Plater.hpp:614`); all: `on_action_slice_all` (`Plater.cpp:14109`) via `EVT_GLTOOLBAR_SLICE_ALL` | M (no snapshot) |
+| `slice.start` | `plate?: int|"all"` (default current) | job status (`{job_id, state, ...}`, `all: true` for all plates) immediately | the Slice button's `EVT_GLTOOLBAR_SLICE_PLATE` (`on_action_slice_plate`, then `Plater::reslice()`); all: the Slice all button's `EVT_GLTOOLBAR_SLICE_ALL` (`on_action_slice_all`). Slice all goes plate by plate: the Plater's completion handler starts the next plate, and the job ends when `Plater::is_background_process_slicing()` is false after a completion | M (no snapshot) |
 | `slice.status` | `job_id?` | `{state, progress_pct, status_text, plate}` | `BackgroundSlicingProcess::state()` (`:195`), `EVT_SLICING_UPDATE` | R |
-| `slice.wait` | `job_id?, timeout_ms?=600000` | final status, and the `slice.result` payload | EventHub waiter on `EVT_PROCESS_COMPLETED` | R |
-| `slice.cancel` | `job_id?` | `{state}` | `BackgroundSlicingProcess::stop()` (`:150`) on UI thread | M (no snapshot) |
+| `slice.wait` | `job_id?, timeout_ms?=600000` | final status, and the `slice.result` payload (`result`); for all plates every plate's (`results`, `{plate, sliced: false}` for a plate that is not sliced). A slice of all plates that left a plate with objects unsliced ends as `error` | EventHub waiter on `EVT_PROCESS_COMPLETED` | R |
+| `slice.cancel` | `job_id?, timeout_ms?` | final job status | `BackgroundSlicingProcess::stop()` on the UI thread when it is not idle, as the slicing notification's Cancel does (`Plater::priv::init_notification_manager`); repeated until the job has ended, because slice all is idle for a moment between plates | M (no snapshot) |
 | `slice.result` | `plate?: int` | `{printable, warnings: [{code, message, level}], errors, stats: {time_s, time_silent_s?, filament: [{slot, length_m, volume_cm3, weight_g, cost}], total_weight_g, total_cost, layers, per_feature_time_s: {role: s}}}` | `PartPlate::get_slice_result()` (`PartPlate.hpp:716`), `is_slice_result_ready_for_print` (`:684`), `GCodeProcessorResult::warnings` (`GCodeProcessor.hpp:398`), `PrintEstimatedStatistics` (`:85`), `PrintStatistics` (`Print.hpp:960`), `Plater::get_slice_warning_string` (`Plater.hpp:456`) | R |
 
 ## Output
@@ -140,9 +143,9 @@ combine: enum(replace|add|subtract) = add
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
 | `export.gcode` | `path: string, plate?: int, overwrite?: bool=false` | `{path, bytes}` | new public `Plater::export_gcode_to(path, plate)` wrapping `Plater::priv::export_gcode(output_path, removable)`, the call `Plater::export_gcode` (`Plater.cpp:19995`) makes after its file dialog; wait for `EVT_EXPORT_FINISHED` | R (file only) |
-| `export.3mf` | `path, plate?: int (default all), overwrite?` | `{path}` | `Plater::export_3mf(path, SaveStrategy, plate_idx)` (`Plater.hpp:604`) | R (file only) |
-| `export.sliced_3mf` | `path, plate?: int|"all", overwrite?` | `{path}` | path the `export_gcode_3mf` (`:585`) handler uses after its file dialog *(strategy flag unverified)* | R (file only) |
-| `export.toolpaths_obj` | `path` | `{path}` | `GLCanvas3D::export_toolpaths_to_obj` (`GLCanvas3D.hpp:1519`) | R (file only) |
+| `export.3mf` | `path` (`.3mf`), `overwrite?` | `{path, bytes}` | `Plater::export_3mf_copy`: the project save's layout (`SplitModel | ShareMesh | Silence`) without changing the project's name or dirty state. A project 3MF always holds every plate; the GUI has no single-plate project export, so there is no `plate` input | R (file only) |
+| `export.sliced_3mf` | `path` (`.3mf`), `plate?: int|"all"` (default current), `overwrite?` | `{path, bytes, plate}` | new public `Plater::export_gcode_3mf_to(path, export_all)`, the part of `export_gcode_3mf` after its file dialog (strategy `Silence | SplitModel | WithGcode | SkipModel`, plus `WithStatistics` when the preference asks; upstream-hooks.md). Refused unless the plate is `is_slice_result_ready_for_export`, or for all `PartPlateList::is_all_slice_result_ready_for_export`, the conditions the GUI enables these exports on | R (file only) |
+| `export.toolpaths_obj` | `path` (`.obj`; the `.mtl` goes next to it), `overwrite?` | `{path, bytes}` | `GLCanvas3D::export_toolpaths_to_obj` on the preview canvas, after `Plater::export_toolpaths_to_obj`'s own checks (FFF, preview loaded) and `has_toolpaths_to_export`; the current plate's toolpaths | R (file only) |
 
 ## Rendering (returns MCP image content, PNG)
 
@@ -262,8 +265,8 @@ What M1 implements of these schemas (each tool's `rpc.describe` entry is the exa
   preset that owns it. Values are the JSON form of `settings.describe` (`"15%"` or `15` for a percent)
   or Orca's serialized text as a string. Range (`min`/`max`) and Orca's strict parser are checked for
   the whole batch before anything is written.
-- `slice.start`: `plate` as an integer (no `"all"` yet). `slice.wait` returns the `slice.result`
-  payload under `result` when the job finished.
+- `slice.start`: `plate` as an integer, or `"all"` since M3. `slice.wait` returns the `slice.result`
+  payload under `result` when the job finished (`results`, one per plate, for all plates).
 - `export.gcode`: needs a sliced plate (`PRECONDITION_FAILED` otherwise) and waits for the file;
   returns `{path, bytes, plate}`.
 - `render.model` and `render.preview`: `camera` presets only, drawn offscreen with

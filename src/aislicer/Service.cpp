@@ -60,6 +60,8 @@ void start()
         register_preset_tools(*registry);
         register_project_tools(*registry);
         register_slice_tools(*registry);
+        register_export_tools(*registry);
+        register_plate_tools(*registry);
         register_render_tools(*registry);
 
         RpcServer::Options opt;

@@ -26,7 +26,15 @@ void register_part_tools(Registry& registry);
 void register_preset_tools(Registry& registry);
 void register_project_tools(Registry& registry);
 void register_slice_tools(Registry& registry);
+void register_export_tools(Registry& registry);
+void register_plate_tools(Registry& registry);
 void register_render_tools(Registry& registry);
+
+// The common `plate` input: a 0-based plate index.
+json plate_property();
+// UI thread. Selects the plate `args["plate"]` when given (NOT_FOUND when there is none) and returns
+// the current plate's index.
+int use_plate(GUI::Plater& p, const json& args);
 
 // The common `timeout_ms` input.
 inline json timeout_property() { return {{"type", "integer"}, {"minimum", 1000}, {"maximum", 3600000}}; }

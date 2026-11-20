@@ -3,6 +3,7 @@
 
 #include "Tools.hpp"
 
+#include "../PlateSettings.hpp"
 #include "../Registry.hpp"
 #include "../SettingsSchema.hpp"
 
@@ -356,6 +357,43 @@ json active_presets()
               {"filament", b.filaments.current_is_dirty()}}}};
 }
 
+PlateSettings plate_settings_of(const GUI::PartPlate& plate)
+{
+    const PrintSequence seq = plate.get_print_seq();
+    PlateSettings       s;
+    s.bed_type                    = plate.get_bed_type();
+    s.first_layer_print_sequence  = plate.get_first_layer_print_sequence();
+    s.other_layers_print_sequence = plate.get_other_layers_print_sequence();
+    s.print_sequence              = seq == PrintSequence::ByLayer ? 1 : seq == PrintSequence::ByObject ? 2 : 0;
+    s.spiral_mode                 = !plate.has_spiral_mode_config() ? 0 : plate.get_spiral_vase_mode() ? 1 : 2;
+    return s;
+}
+
+json plates_json(GUI::Plater& p)
+{
+    GUI::PartPlateList& plates = p.get_partplate_list();
+    json                list   = json::array();
+    for (int i = 0; i < plates.get_plate_count(); ++i) {
+        GUI::PartPlate* plate = plates.get_plate(i);
+        json            ids   = json::array();
+        for (size_t o = 0; o < p.model().objects.size(); ++o)
+            for (size_t inst = 0; inst < p.model().objects[o]->instances.size(); ++inst)
+                if (plate->contain_instance(int(o), int(inst))) {
+                    ids.push_back(p.model().objects[o]->id().id);
+                    break;
+                }
+        const json settings = plate_settings_json(plate_settings_of(*plate));
+        list.push_back({{"index", i},
+                        {"name", plate->get_plate_name()},
+                        {"object_ids", ids},
+                        {"locked", plate->is_locked()},
+                        {"sliced", plate->is_slice_result_valid()},
+                        {"printable", plate->is_slice_result_ready_for_print()},
+                        {"settings", settings}});
+    }
+    return list;
+}
+
 json project_state(GUI::Plater& p, const std::string& include)
 {
     const bool all = include == "all";
@@ -368,21 +406,8 @@ json project_state(GUI::Plater& p, const std::string& include)
         out["object_list"] = object_list_json();
     }
     if (all || include == "plates") {
-        GUI::PartPlateList& plates = p.get_partplate_list();
-        json                list   = json::array();
-        for (int i = 0; i < plates.get_plate_count(); ++i) {
-            GUI::PartPlate* plate = plates.get_plate(i);
-            json            ids   = json::array();
-            for (size_t o = 0; o < p.model().objects.size(); ++o)
-                for (size_t inst = 0; inst < p.model().objects[o]->instances.size(); ++inst)
-                    if (plate->contain_instance(int(o), int(inst))) {
-                        ids.push_back(p.model().objects[o]->id().id);
-                        break;
-                    }
-            list.push_back({{"index", i}, {"name", plate->get_plate_name()}, {"object_ids", ids}});
-        }
-        out["plates"]        = list;
-        out["current_plate"] = plates.get_curr_plate_index();
+        out["plates"]        = plates_json(p);
+        out["current_plate"] = p.get_partplate_list().get_curr_plate_index();
     }
     if (all || include == "presets")
         out["presets"] = active_presets();

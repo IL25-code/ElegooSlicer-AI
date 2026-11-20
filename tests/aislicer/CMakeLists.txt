@@ -3,6 +3,7 @@
 get_filename_component(_TEST_NAME ${CMAKE_CURRENT_LIST_DIR} NAME)
 add_executable(${_TEST_NAME}_tests
     test_path_policy.cpp
+    test_plate_settings.cpp
     test_prompt_policy.cpp
     test_rpc_server.cpp
     test_schema.cpp

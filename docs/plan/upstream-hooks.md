@@ -34,6 +34,8 @@ git diff --stat <upstream base> -- . ':!docs' ':!src/aislicer' ':!tests/aislicer
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::export_gcode_to(path)` | `export_gcode()` without its file dialog: the same early returns (including the invalid-configuration check of `update_restart_background_process`), export status and `priv::export_gcode` call (an option A extraction, 02 §1.2) |
 | `src/slic3r/GUI/GLCanvas3D.hpp` | declaration of `GLCanvas3D::render_offscreen(w, h, rgba)` | Offscreen capture for `render.*`. The body is in `src/aislicer/render/CanvasCapture.cpp`: as a member it can call the private `_render_scene()`, and no upstream source file changes ([spike](spikes/preview-capture.md)) |
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | `Plater::export_stl` takes an optional `path` (a folder for `multi_stls`), used instead of its file dialog | `model.export_stl` writes where the agent says, through the same export code |
+| `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::export_gcode_3mf_to(path, export_all)`: the part of `export_gcode_3mf()` after its file dialog, moved out; `export_gcode_3mf()` calls it | `export.sliced_3mf` writes the sliced file through the same code as Export plate sliced file |
+| `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::apply_plate_settings(...)`: the Plate Settings dialog's OK handler, moved out of `open_platesettings_dialog`, which now calls it with the dialog's choices; `Plater.hpp` includes `ParameterUtils.hpp` for `LayerPrintSequence` | `plates.set_settings` applies plate settings exactly as the dialog does |
 | `localization/i18n/list.txt` | `src/aislicer/tools/SettingsTools.cpp`, `PresetTools.cpp`, `ProjectTools.cpp` | Their confirmation dialog strings are extracted for translation |
 
 ## Reached without a hook
@@ -42,8 +44,15 @@ These upstream behaviours are used as they are:
 
 - **Dialogs**: one `wxModalDialogHook` (`src/aislicer/AutomationScope.cpp`) answers modal dialogs
   while an agent call or job runs ([spike](spikes/modal-dialog-hook.md)).
-- **Slicing**: `slice.start` sends the Slice button's own event (`EVT_GLTOOLBAR_SLICE_PLATE`) to the
-  Plater, so `on_action_slice_plate` runs unchanged.
+- **Slicing**: `slice.start` sends the Slice button's own event (`EVT_GLTOOLBAR_SLICE_PLATE`, or
+  `EVT_GLTOOLBAR_SLICE_ALL` for all plates) to the Plater, so `on_action_slice_plate` and
+  `on_action_slice_all` run unchanged; a slice of all plates ends when
+  `Plater::is_background_process_slicing()` turns false. `slice.cancel` calls
+  `BackgroundSlicingProcess::stop()` as the slicing notification's Cancel does.
+- **Plates**: `Plater::add_plate`, `delete_plate`, `select_plate`, `rename_plate`; objects move between
+  plates through `Selection::translate` and `GLCanvas3D::do_move`, as a drag does.
+- **Output**: `Plater::export_3mf_copy` for `export.3mf`; `GLCanvas3D::export_toolpaths_to_obj` for
+  `export.toolpaths_obj`.
 - **Slice and export completion**: `EVT_PROCESS_COMPLETED` is defined in `Plater.cpp` with no
   declaration elsewhere (its `wxDEFINE_EVENT` has internal linkage), so other files cannot bind it.
   The EventHub (`src/aislicer/EventHub.cpp`) observes it with a `wxEventFilter` matched by event

@@ -9,8 +9,14 @@ Effort figures are rough estimates for one developer working with an AI assistan
   trip of every default value through the schema and `set_deserialize_strict`), registry and
   `rpc.describe`, JSON-RPC framing, auth (token, peer UID), path allowlist, prompt rule matching,
   dispatcher queueing and timeouts (with a fake UI loop).
-- **GUI integration tests (`tests/aislicer/gui/`).** A wxApp test harness under Xvfb that runs
-  actions directly on the UI thread against a real Plater: import, settings, slice, export.
+- **GUI integration tests run through the end-to-end crate, not a Catch2 wxApp harness.** A real
+  Plater needs the whole `GUI_App` start (main frame, preset bundle, tabs, sidebar, object list,
+  canvases); a Catch2 harness would have to rebuild that start-up and would drift from it. The E2E
+  crate starts the real app instead, and each scenario asserts the Model and the object list through
+  `project.state` (whose `object_list` is read from the object list panel's own view model) after
+  every call. `tests/aislicer-e2e/tests/m2_project_model.rs` does this for every M2 tool and checks
+  each mutating call's undo step (one step named `AI: <tool>`; undo restores the model and the list
+  exactly; redo restores the result).
 - **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts Xvfb and a real AISlicer with
   `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a temporary `HOME` (the path allowlist), connects through the stdio adapter
   with an MCP client over stdio, and drives scenarios. Startup readiness is detected, never
@@ -82,8 +88,8 @@ and height-range scope, `settings.reset`, `settings.dirty`, `project.undo/redo/h
 Acceptance:
 - Every tool has a GUI-integration test asserting the Model and the object list after the call.
 - One tool call equals one undo step for every mutating model tool (test: call, undo, compare the
-  serialized model with the state before), including the job-based tools (arrange, orient, fill plate)
-  whose snapshot is taken by the job.
+  serialized model with the state before), including the job-based tools (arrange, orient, fill plate),
+  whose own snapshot is folded into the call's `AI: <tool>` step (02 §8).
 - `presets.select` with unsaved edits and `on_unsaved: fail` returns `CONFLICT` and changes nothing;
   `transfer` and `discard` match the GUI dialog's choices.
 - A 3MF with custom G-code is refused with `CONFIRMATION_REQUIRED` unless trusted, and a human

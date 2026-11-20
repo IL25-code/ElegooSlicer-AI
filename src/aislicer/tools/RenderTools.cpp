@@ -7,6 +7,7 @@
 #include "../Dispatcher.hpp"
 #include "../Registry.hpp"
 
+#include <cstddef>
 #include <libslic3r/BoundingBox.hpp>
 #include <libslic3r/GCode/ThumbnailData.hpp>
 #include <libslic3r/GCode/Thumbnails.hpp>

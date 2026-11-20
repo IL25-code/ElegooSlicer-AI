@@ -4,8 +4,12 @@
 #include "Registry.hpp"
 #include "Token.hpp"
 
+#include <boost/asio/error.hpp>
 #include <boost/log/trivial.hpp>
 
+#include <memory>
+#include <cstddef>
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -25,6 +29,9 @@
 #include <boost/system/error_code.hpp>
 
 #include <sys/socket.h>
+#if defined(__linux__)
+#include <asm-generic/socket.h> // SOL_SOCKET, SO_PEERCRED as include-cleaner maps them
+#endif
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>

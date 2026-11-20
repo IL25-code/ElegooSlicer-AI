@@ -2,6 +2,7 @@
 // GLCanvas3D::render_offscreen, the one capture method AISlicer adds to the canvas
 // (docs/plan/spikes/preview-capture.md). It is a member so it can reuse the private _render_scene();
 // the body lives here to keep the upstream diff to one declaration.
+#include <cstddef>
 #include <slic3r/GUI/GLCanvas3D.hpp>
 
 #include <libslic3r/Utils.hpp>

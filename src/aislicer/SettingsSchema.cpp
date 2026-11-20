@@ -3,6 +3,7 @@
 
 #include "Registry.hpp"
 
+#include <boost/algorithm/string/constants.hpp>
 #include <libslic3r/Config.hpp>
 #include <libslic3r/Preset.hpp>
 #include <libslic3r/PrintConfig.hpp>
@@ -16,6 +17,8 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <stdexcept>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>

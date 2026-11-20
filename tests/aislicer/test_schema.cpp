@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
+#include <string>
 
 using Slic3r::AISlicer::ToolError;
 using Slic3r::AISlicer::validate;

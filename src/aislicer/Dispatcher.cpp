@@ -3,6 +3,7 @@
 
 #include "Registry.hpp"
 
+#include <functional>
 #include <slic3r/GUI/GUI_App.hpp>
 
 #include <wx/app.h>

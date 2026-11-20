@@ -4,6 +4,8 @@
 #include "PromptPolicy.hpp"
 #include "Registry.hpp"
 
+#include <memory>
+#include <chrono>
 #include <slic3r/GUI/GUI_App.hpp>
 #include <slic3r/GUI/I18N.hpp>
 #include <slic3r/GUI/MainFrame.hpp>
@@ -20,6 +22,7 @@
 #include <wx/modalhook.h>
 #include <wx/msgdlg.h>
 #include <wx/stattext.h>
+#include <wx/string.h>
 #include <wx/timer.h>
 #include <wx/window.h>
 

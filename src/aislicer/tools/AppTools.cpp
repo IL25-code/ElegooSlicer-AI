@@ -15,6 +15,7 @@
 #include <slic3r/GUI/OpenGLManager.hpp>
 
 #include <utility>
+#include <wx/app.h>
 
 namespace Slic3r::AISlicer {
 

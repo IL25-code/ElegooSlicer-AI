@@ -11,6 +11,7 @@
 #include <libslic3r/GCode/GCodeProcessor.hpp>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/Print.hpp>
+#include <libslic3r/PrintBase.hpp>
 #include <slic3r/GUI/BackgroundSlicingProcess.hpp>
 #include <libslic3r/PresetBundle.hpp>
 #include <slic3r/GUI/Event.hpp>

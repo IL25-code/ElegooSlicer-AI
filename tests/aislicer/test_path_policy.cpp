@@ -3,6 +3,8 @@
 #include <Registry.hpp>
 
 #include <boost/filesystem.hpp>
+#include <boost/filesystem/path.hpp>
+#include <boost/filesystem/operations.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <catch2/catch_test_macros.hpp>
 

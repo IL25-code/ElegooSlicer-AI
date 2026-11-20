@@ -6,6 +6,7 @@
 #include <libslic3r/Config.hpp>
 #include <libslic3r/PrintConfig.hpp>
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <functional>

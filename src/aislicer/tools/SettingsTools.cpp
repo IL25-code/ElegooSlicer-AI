@@ -7,6 +7,8 @@
 #include "../Registry.hpp"
 #include "../SettingsSchema.hpp"
 
+#include <chrono>
+#include <exception>
 #include <libslic3r/Config.hpp>
 #include <libslic3r/Preset.hpp>
 #include <libslic3r/PresetBundle.hpp>
@@ -25,6 +27,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <wx/string.h>
 
 namespace Slic3r::AISlicer {
 
@@ -124,7 +127,7 @@ void register_describe(Registry& registry)
     t.run = [](const json& args, CallContext&) {
         ToolResult r;
         r.content = {{"settings", json::object()}};
-        for (const std::string& key : args["keys"])
+        for (const std::string key : args["keys"])
             r.content["settings"][key] = describe(key);
         return r;
     };
@@ -147,7 +150,7 @@ void register_get(Registry& registry)
         r.content = run_on_ui(
             [&] {
                 json out = json::object();
-                for (const std::string& key : args["keys"]) {
+                for (const std::string key : args["keys"]) {
                     const PresetType               owner = owner_in_scope(key, args);
                     PresetCollection&              coll  = collection(owner);
                     const Preset&                  ed    = coll.get_edited_preset();

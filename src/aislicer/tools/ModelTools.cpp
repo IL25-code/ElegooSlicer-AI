@@ -7,9 +7,12 @@
 #include "../PathPolicy.hpp"
 #include "../Registry.hpp"
 
+#include <cstddef>
+#include <chrono>
 #include <libslic3r/BoundingBox.hpp>
 #include <libslic3r/Format/ProjectStrategy.hpp>
 #include <libslic3r/Model.hpp>
+#include <libslic3r/Point.hpp>
 #include <slic3r/GUI/Plater.hpp>
 
 #include <boost/filesystem/path.hpp>
@@ -55,7 +58,7 @@ void register_model_tools(Registry& registry)
     t.run = [](const json& args, CallContext& ctx) {
         const PathPolicy                     policy = default_path_policy();
         std::vector<boost::filesystem::path> paths;
-        for (const std::string& p : args["paths"])
+        for (const std::string p : args["paths"])
             paths.push_back(check_read_path(policy, p));
 
         ToolResult r;

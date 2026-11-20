@@ -4,6 +4,9 @@
 #include "AutomationScope.hpp"
 #include "Registry.hpp"
 
+#include <cstdint>
+#include <functional>
+#include <chrono>
 #include <slic3r/GUI/BackgroundSlicingProcess.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
 

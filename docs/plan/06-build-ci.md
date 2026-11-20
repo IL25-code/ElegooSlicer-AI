@@ -86,6 +86,15 @@ AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aisli
   - The first run copies the vendor profiles into `.artifacts/system_cache`, which takes minutes
     on this disk, and later runs reuse that copy. It is written under a temporary name and
     renamed, so a run that fails during the copy leaves no partial cache behind.
+
+  Besides the scenario, each run checks three M1 acceptance items. AISlicer must have no TCP
+  listener (`ss -ltnp`). A client with a wrong token must be refused with `-32001`. The undo
+  stack must hold a step named `AI: model.import`, which the harness reads from the debug log.
+  It sets `log_severity_level` to `debug` for this. A client of another UID is not checked live,
+  because that needs a second user account; a user namespace does not help, since `SO_PEERCRED`
+  reports the kernel UID. `tests/aislicer` checks the permissions that keep other users out:
+  socket mode 0600 inside a 0700 folder. The core also compares the peer UID (`RpcServer.cpp`,
+  `peer_is_same_user`).
 - Upstream tests: `ctest --test-dir build/tests -C Release --output-on-failure`.
 
 ## CI for a private repository

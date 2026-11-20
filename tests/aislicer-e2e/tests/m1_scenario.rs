@@ -132,7 +132,9 @@ fn seed(dir: &Path) -> Run {
     }
     write_json(&run.data.join("AISlicer.conf"), &json!({
         "app": {"language": "en_US", "show_splash_screen": false, "show_daily_tips": false,
-                "preset_bundle_auto_update": false, "sync_user_preset": false, "privacy_version": "00.00.00.00"},
+                "preset_bundle_auto_update": false, "sync_user_preset": false, "privacy_version": "00.00.00.00",
+                // The undo stack logs the name of each snapshot at debug level.
+                "log_severity_level": "debug"},
         "presets": {"machine": "E2E Printer", "process": "E2E Process", "filament": "E2E Filament",
                     "filaments": ["E2E Filament"]},
         "orca_presets": [{"machine": "E2E Printer", "process": "E2E Process", "filament": "E2E Filament"}]
@@ -395,12 +397,28 @@ fn scenario(index: usize) {
     }
     assert_ne!(first10.images[0], all.images[0], "layers 1-10 and all layers render the same picture");
 
+    // The core serves only the Unix socket: AISlicer has no TCP listener.
+    let ss = Command::new("ss").arg("-ltnpH").output().expect("run ss");
+    let listeners = String::from_utf8_lossy(&ss.stdout);
+    assert!(!listeners.contains(&format!("pid={},", app.0.id())), "AISlicer listens on TCP:\n{listeners}");
+    // A client with the wrong token is refused at the handshake.
+    let wrong = run.dir.join("wrong_token");
+    fs::write(&wrong, "0".repeat(64)).unwrap();
+    fs::set_permissions(&wrong, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let refused = Mcp::start(&adapter, &socket, &wrong).call("aislicer_status", json!({}));
+    assert!(refused.is_error, "a wrong token was accepted: {}", refused.body);
+    assert!(refused.body["error"].as_str().unwrap_or_default().contains("core error -32001"), "{}", refused.body);
+
     // No dialog was shown to the user, nor answered on the agent's behalf.
     assert_eq!(mcp.ok("app_info", json!({})).body["dialogs"], dialogs_before, "a dialog appeared");
     drop(mcp);
     drop(app);
     drop(xvfb);
     let _ = fs::remove_dir_all(&rt);
+
+    let log: String = fs::read_dir(run.data.join("log")).unwrap()
+        .map(|e| String::from_utf8_lossy(&fs::read(e.unwrap().path()).unwrap()).into_owned()).collect();
+    assert!(log.contains("snapshot name AI: model.import"), "no undo step named AI: model.import");
 
     let gui = fs::read_to_string(run.home.join("AISlicer/out/cube.gcode")).unwrap();
     let cli = oracle_gcode(&bin, &run);

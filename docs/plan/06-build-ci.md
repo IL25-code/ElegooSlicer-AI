@@ -77,7 +77,7 @@ AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aisli
   upstream headers.
 - Rust adapter: `cargo test --manifest-path tools/aislicer-mcp/Cargo.toml` runs against a mock core
   without rebuilding the app; `cargo build --release` produces `target/release/aislicer-mcp`.
-- E2E: `xvfb-run -a -s "-screen 0 1920x1080x24" cargo test --manifest-path tests/aislicer-e2e/Cargo.toml`.
+- E2E: `cargo test --release --manifest-path tests/aislicer-e2e/Cargo.toml -- --ignored` (needs the built app, the adapter and `Xvfb`, which the test starts itself; `AISLICER_E2E_RUNS=20` repeats the scenario).
 - Upstream tests: `ctest --test-dir build/tests -C Release --output-on-failure`.
 
 ## CI for a private repository

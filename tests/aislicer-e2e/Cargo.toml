@@ -1,0 +1,16 @@
+[package]
+name = "aislicer-e2e"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "AGPL-3.0-only"
+description = "End-to-end tests: a real AISlicer under Xvfb, driven through aislicer-mcp"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+base64 = "0.22"
+png = "0.17"
+serde_json = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }

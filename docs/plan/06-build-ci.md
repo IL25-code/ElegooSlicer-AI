@@ -78,7 +78,9 @@ AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aisli
 - Rust adapter: `cargo test --manifest-path tools/aislicer-mcp/Cargo.toml` runs against a mock core
   without rebuilding the app; `cargo build --release` produces `target/release/aislicer-mcp`.
 - E2E: `cargo test --release --manifest-path tests/aislicer-e2e/Cargo.toml -- --ignored` (needs the built app, the adapter and `Xvfb`, which the test starts itself; `AISLICER_E2E_RUNS=20` repeats the scenario).
-  The harness waits on events, not delays, so several suites can run on one machine at once:
+  The harness waits on events, not delays, so suites from different checkouts can run on one
+  machine at once. Two suites in one checkout cannot, because each run starts by deleting its
+  `.artifacts/run-<n>` folder. Startup works like this:
   - Xvfb picks a free display itself (`-displayfd`) and reports it once it accepts clients.
     Choosing a display by checking `/tmp/.X11-unix` races with another Xvfb starting meanwhile.
   - The app counts as ready once a connect to the MCP socket succeeds. The socket file

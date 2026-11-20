@@ -405,6 +405,115 @@ pub fn type_at(display: &str, x: i32, y: i32, keys: &[&str]) {
     }
 }
 
+/// A left click at (x, y) through the XTest extension, as a person with a mouse gives it.
+pub fn click_at(display: &str, x: i32, y: i32) {
+    use std::ffi::{CString, c_char, c_int, c_uint, c_ulong, c_void};
+    #[link(name = "X11")]
+    unsafe extern "C" {
+        fn XOpenDisplay(name: *const c_char) -> *mut c_void;
+        fn XCloseDisplay(dpy: *mut c_void) -> c_int;
+        fn XFlush(dpy: *mut c_void) -> c_int;
+    }
+    #[link(name = "Xtst")]
+    unsafe extern "C" {
+        fn XTestFakeMotionEvent(dpy: *mut c_void, screen: c_int, x: c_int, y: c_int, delay: c_ulong) -> c_int;
+        fn XTestFakeButtonEvent(dpy: *mut c_void, button: c_uint, is_press: c_int, delay: c_ulong) -> c_int;
+    }
+    let name = CString::new(display).unwrap();
+    // SAFETY: the display pointer is checked and only used until XCloseDisplay.
+    unsafe {
+        let dpy = XOpenDisplay(name.as_ptr());
+        assert!(!dpy.is_null(), "cannot open display {display}");
+        XTestFakeMotionEvent(dpy, -1, x, y, 0);
+        XFlush(dpy);
+        std::thread::sleep(Duration::from_millis(300));
+        XTestFakeButtonEvent(dpy, 1, 1, 0);
+        XTestFakeButtonEvent(dpy, 1, 0, 50);
+        XFlush(dpy);
+        XCloseDisplay(dpy);
+    }
+    std::thread::sleep(Duration::from_millis(500));
+}
+
+/// The (x, y, width, height) of the largest mapped window whose title contains `part`, from
+/// `xwininfo -root -tree` lines such as `0x200109 "*Untitled - OrcaSlicer": ("orca-slicer" "AISlicer")  1200x800+360+140  +360+140`.
+pub fn window_rect_containing(display: &str, part: &str) -> Option<(i32, i32, i32, i32)> {
+    let out = Command::new("xwininfo").args(["-root", "-tree", "-display", display]).output().expect("run xwininfo");
+    let mut best: Option<(i32, i32, i32, i32)> = None;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some(title) = line.split('"').nth(1) else { continue };
+        if !title.contains(part) {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let (Some(size), Some(abs)) = (fields.iter().rev().nth(1), fields.last()) else { continue };
+        let num = |s: &str| s.parse::<i32>().ok();
+        let wh: Vec<i32> = size.split(['x', '+', '-']).filter_map(num).collect();
+        let xy: Vec<i32> = abs.split('+').filter_map(num).collect();
+        if let ([w, h, ..], [x, y]) = (wh.as_slice(), xy.as_slice())
+            && best.is_none_or(|b| w * h > b.2 * b.3)
+        {
+            best = Some((*x, *y, *w, *h));
+        }
+    }
+    best
+}
+
+/// The X keysym names that type `text` on a US layout.
+pub fn keys_for(text: &str) -> Vec<String> {
+    text.chars().map(|c| match c {
+        '/' => "slash".into(),
+        '.' => "period".into(),
+        '-' => "minus".into(),
+        '_' => "Shift_L+underscore".into(),
+        ' ' => "space".into(),
+        c if c.is_ascii_uppercase() => format!("Shift_L+{c}"),
+        c if c.is_ascii_alphanumeric() => c.to_string(),
+        c => panic!("no key for {c:?}"),
+    }).collect()
+}
+
+/// The whole display as (width, height, RGB bytes), for looking at a failed GUI step.
+pub fn grab_screen(display: &str) -> (u32, u32, Vec<u8>) {
+    use std::ffi::{CString, c_char, c_int, c_uint, c_ulong, c_void};
+    #[repr(C)]
+    struct XImage {
+        width: c_int,
+        height: c_int,
+        // The rest of the struct is not read here; XGetPixel goes through its function table.
+    }
+    #[link(name = "X11")]
+    unsafe extern "C" {
+        fn XOpenDisplay(name: *const c_char) -> *mut c_void;
+        fn XCloseDisplay(dpy: *mut c_void) -> c_int;
+        fn XDefaultRootWindow(dpy: *mut c_void) -> c_ulong;
+        fn XDisplayWidth(dpy: *mut c_void, screen: c_int) -> c_int;
+        fn XDisplayHeight(dpy: *mut c_void, screen: c_int) -> c_int;
+        fn XGetImage(dpy: *mut c_void, d: c_ulong, x: c_int, y: c_int, w: c_uint, h: c_uint, mask: c_ulong, format: c_int) -> *mut XImage;
+        fn XGetPixel(image: *mut XImage, x: c_int, y: c_int) -> c_ulong;
+        fn XDestroyImage(image: *mut XImage) -> c_int;
+    }
+    let name = CString::new(display).unwrap();
+    // SAFETY: the display and image pointers are checked and freed before returning.
+    unsafe {
+        let dpy = XOpenDisplay(name.as_ptr());
+        assert!(!dpy.is_null(), "cannot open display {display}");
+        let (w, h) = (XDisplayWidth(dpy, 0), XDisplayHeight(dpy, 0));
+        let image = XGetImage(dpy, XDefaultRootWindow(dpy), 0, 0, w as c_uint, h as c_uint, !0, 2 /* ZPixmap */);
+        assert!(!image.is_null(), "XGetImage failed");
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let p = XGetPixel(image, x, y);
+                rgb.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
+            }
+        }
+        XDestroyImage(image);
+        XCloseDisplay(dpy);
+        (w as u32, h as u32, rgb)
+    }
+}
+
 /// AISlicer's log files, joined.
 pub fn app_log(run: &Run) -> String {
     fs::read_dir(run.data.join("log")).unwrap()

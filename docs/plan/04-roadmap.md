@@ -16,7 +16,9 @@ Effort figures are rough estimates for one developer working with an AI assistan
   `project.state` (whose `object_list` is read from the object list panel's own view model) after
   every call. `tests/aislicer-e2e/tests/m2_project_model.rs` does this for every M2 tool and checks
   each mutating call's undo step (one step named `AI: <tool>`; undo restores the model and the list
-  exactly; redo restores the result).
+  exactly; redo restores the result). `m3_plates_output.rs` does the same for the plate tools (with
+  the plates in the compared state) and compares each plate's `export.gcode` file with the GUI's own
+  export, driven by clicks and keys through XTest; `m3_slice_cancel.rs` runs 100 start/cancel cycles.
 - **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts Xvfb and a real AISlicer with
   `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a temporary `HOME` (the path allowlist), connects through the stdio adapter
   with an MCP client over stdio, and drives scenarios. Startup readiness is detected, never

@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "PlateSettings.hpp"
 
+#include "Registry.hpp"
+
 #include <libslic3r/Config.hpp>
+#include <libslic3r/ParameterUtils.hpp>
+#include <libslic3r/PrintConfig.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <set>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace Slic3r::AISlicer {
 

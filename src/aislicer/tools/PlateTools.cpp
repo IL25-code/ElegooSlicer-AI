@@ -16,6 +16,7 @@
 #include <libslic3r/PrintConfig.hpp>
 #include <slic3r/GUI/BackgroundSlicingProcess.hpp>
 #include <slic3r/GUI/GLCanvas3D.hpp>
+#include <slic3r/GUI/GUI_Geometry.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
 #include <slic3r/GUI/PartPlate.hpp>
 #include <slic3r/GUI/Plater.hpp>

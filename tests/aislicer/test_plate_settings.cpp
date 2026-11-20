@@ -4,9 +4,11 @@
 #include "PlateSettings.hpp"
 #include "Registry.hpp"
 
+#include <libslic3r/Config.hpp>
 #include <libslic3r/ParameterUtils.hpp>
 #include <libslic3r/PrintConfig.hpp>
 
+#include <cstddef>
 #include <string>
 #include <vector>
 

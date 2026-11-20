@@ -9,6 +9,7 @@
 #include "../PathPolicy.hpp"
 #include "../Registry.hpp"
 
+#include <libslic3r/Config.hpp>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/PrintConfig.hpp>
 #include <libslic3r/Utils.hpp>

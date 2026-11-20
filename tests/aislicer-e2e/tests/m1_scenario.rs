@@ -249,15 +249,24 @@ fn layer_changes(gcode: &str) -> usize {
     gcode.lines().filter(|l| l.starts_with(";LAYER_CHANGE")).count()
 }
 
-fn free_display() -> String {
-    let n = (90..200).find(|n| !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()).expect("no free X display");
-    format!(":{n}")
+/// Starts Xvfb on a display it picks itself and returns it once Xvfb accepts clients. Choosing a
+/// free display here instead races with other Xvfb instances started on this machine meanwhile.
+fn start_xvfb() -> (Guard, String) {
+    let mut child = Command::new("Xvfb").args(["-displayfd", "1", "-screen", "0", "1920x1080x24"])
+        .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("start Xvfb");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let guard = Guard(child, "Xvfb");
+    let n: u32 = line.trim().parse().unwrap_or_else(|_| panic!("Xvfb did not report a display: {line:?}"));
+    (guard, format!(":{n}"))
 }
 
+/// The socket file appears at bind(), before listen(), so only a successful connect shows the core
+/// is accepting.
 fn wait_for_socket(path: &Path, app: &mut Child) {
     let deadline = Instant::now() + Duration::from_secs(400);
-    while !path.exists() {
-        assert!(Instant::now() < deadline, "the MCP socket did not appear");
+    while std::os::unix::net::UnixStream::connect(path).is_err() {
+        assert!(Instant::now() < deadline, "the MCP socket did not start accepting");
         assert!(app.try_wait().unwrap().is_none(), "AISlicer exited during startup");
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -300,12 +309,9 @@ fn scenario(index: usize) {
     let socket = rt.join("rpc.sock");
     let token = run.data.join("aislicer/mcp_token");
 
-    let display = free_display();
-    let xvfb = Guard(Command::new("Xvfb").args([display.as_str(), "-screen", "0", "1920x1080x24"])
-        .stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("start Xvfb"), "Xvfb");
-    std::thread::sleep(Duration::from_secs(2));
+    let (xvfb, display) = start_xvfb();
     let log = fs::File::create(run.dir.join("app.log")).unwrap();
-    let mut app = Command::new(&bin)
+    let app = Command::new(&bin)
         .arg("--datadir").arg(&run.data)
         .env("HOME", &run.home)
         .env("DISPLAY", &display)
@@ -321,7 +327,11 @@ fn scenario(index: usize) {
     wait_for_socket(&socket, &mut app.0);
     let cache = artifacts().join("system_cache");
     if !cache.exists() {
-        copy_dir(&run.data.join("system"), &cache);
+        // Copied under another name first: a cache cut short by a failed run would break every later run.
+        let partial = artifacts().join(format!("system_cache.{}", std::process::id()));
+        let _ = fs::remove_dir_all(&partial);
+        copy_dir(&run.data.join("system"), &partial);
+        fs::rename(&partial, &cache).unwrap();
     }
 
     let mut mcp = Mcp::start(&adapter, &socket, &token);

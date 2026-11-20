@@ -13,7 +13,8 @@ Effort figures are rough estimates for one developer working with an AI assistan
   actions directly on the UI thread against a real Plater: import, settings, slice, export.
 - **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts Xvfb and a real AISlicer with
   `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a temporary `HOME` (the path allowlist), connects through the stdio adapter
-  with an MCP client over stdio, and drives scenarios. The adapter alone is already covered by `tools/aislicer-mcp/tests/stdio_e2e.rs` against a mock core. Fixtures: a calibration cube STL, a STEP part, a
+  with an MCP client over stdio, and drives scenarios. Startup readiness is detected, never
+  timed (06-build-ci.md, "Dev loop"). The adapter alone is already covered by `tools/aislicer-mcp/tests/stdio_e2e.rs` against a mock core. Fixtures: a calibration cube STL, a STEP part, a
   multi-plate 3MF, a 3MF with custom G-code (to test the safety prompt).
 - **Oracle tests.** Slice the same input with the upstream CLI (`--slice`, same presets) and through
   MCP; compare G-code statistics (layer count, filament length within tolerance). Protects against the

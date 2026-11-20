@@ -20092,6 +20092,21 @@ void Plater::export_gcode(bool prefer_removable)
     }
 }
 
+// AISlicer: export_gcode() with the path given instead of asked for (the MCP export.gcode tool).
+void Plater::export_gcode_to(const boost::filesystem::path& output_path)
+{
+    if (p->model.objects.empty() || output_path.empty() || p->process_completed_with_error == p->partplate_list.get_curr_plate_index())
+        return;
+    if (p->update_restart_background_process(false, false) & priv::UPDATE_BACKGROUND_PROCESS_INVALID)
+        return;
+    bool path_on_removable_media = wxGetApp().removable_drive_manager()->set_and_verify_last_save_path(output_path.string());
+    p->notification_manager->new_export_began(path_on_removable_media);
+    p->exporting_status = path_on_removable_media ? ExportingStatus::EXPORTING_TO_REMOVABLE : ExportingStatus::EXPORTING_TO_LOCAL;
+    p->last_output_path = output_path.string();
+    p->last_output_dir_path = output_path.parent_path().string();
+    p->export_gcode(output_path, path_on_removable_media);
+}
+
 void Plater::send_to_printer(bool isall)
 {
     p->on_action_send_to_printer(isall);

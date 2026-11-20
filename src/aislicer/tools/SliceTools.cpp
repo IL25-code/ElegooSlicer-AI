@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// slice.* and export.gcode (docs/plan/03-tool-catalog.md, "Slicing" and "Output").
+#include "Tools.hpp"
+
+#include "../AutomationScope.hpp"
+#include "../Dispatcher.hpp"
+#include "../EventHub.hpp"
+#include "../PathPolicy.hpp"
+#include "../Registry.hpp"
+
+#include <libslic3r/GCode/GCodeProcessor.hpp>
+#include <libslic3r/Model.hpp>
+#include <libslic3r/Print.hpp>
+#include <slic3r/GUI/BackgroundSlicingProcess.hpp>
+#include <libslic3r/PresetBundle.hpp>
+#include <slic3r/GUI/Event.hpp>
+#include <slic3r/GUI/FilamentMapDialog.hpp>
+#include <slic3r/GUI/GCodeViewer.hpp>
+#include <slic3r/GUI/GLCanvas3D.hpp>
+#include <slic3r/GUI/GLToolbar.hpp>
+#include <slic3r/GUI/GUI_App.hpp>
+#include <slic3r/GUI/MainFrame.hpp>
+#include <slic3r/GUI/PartPlate.hpp>
+#include <slic3r/GUI/Plater.hpp>
+
+#include <boost/filesystem/operations.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <utility>
+
+namespace Slic3r::AISlicer {
+
+namespace {
+
+json plate_property() { return {{"type", "integer"}, {"minimum", 0}, {"description", "0-based plate index; default: the current plate"}}; }
+
+// UI thread. Selects `plate` when given and returns the current plate's index.
+int use_plate(GUI::Plater& p, const json& args)
+{
+    GUI::PartPlateList& plates = p.get_partplate_list();
+    if (args.contains("plate")) {
+        const int index = args["plate"];
+        if (index >= plates.get_plate_count())
+            throw ToolError("NOT_FOUND", "There is no plate " + std::to_string(index) + "; this project has " +
+                                             std::to_string(plates.get_plate_count()) + " plate(s), numbered from 0");
+        if (index != plates.get_curr_plate_index())
+            p.select_plate(index);
+    }
+    return plates.get_curr_plate_index();
+}
+
+// UI thread. slice.result for plate `index`.
+json slice_result(GUI::Plater& p, int index)
+{
+    GUI::PartPlate* plate = p.get_partplate_list().get_plate(index);
+    if (plate == nullptr)
+        throw ToolError("NOT_FOUND", "There is no plate " + std::to_string(index));
+    if (!plate->is_slice_result_valid())
+        throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start");
+
+    json out = {{"plate", index}, {"printable", plate->is_slice_result_ready_for_print()}};
+    json warnings = json::array();
+    if (const GCodeProcessorResult* r = plate->get_slice_result()) {
+        for (const auto& w : r->warnings)
+            warnings.push_back({{"code", w.error_code}, {"message", w.msg}, {"level", w.level}});
+        out["time_s"] = r->print_statistics.modes[0].time;
+    }
+    out["warnings"] = warnings;
+
+    PrintBase*            base   = nullptr;
+    GCodeProcessorResult* result = nullptr;
+    int                   pi     = -1;
+    plate->get_print(&base, &result, &pi);
+    if (const Print* print = dynamic_cast<const Print*>(base)) {
+        const PrintStatistics& s = print->print_statistics();
+        json filament = json::array();
+        for (const auto& [extruder, length_mm] : s.filament_stats)
+            filament.push_back({{"slot", extruder + 1}, {"length_m", length_mm / 1000.}});
+        out["filament"]       = filament;
+        out["total_weight_g"] = s.total_weight;
+        out["total_cost"]     = s.total_cost;
+    }
+    // Layers as the preview counts them; only known once the preview has loaded this plate.
+    GUI::GCodeViewer& viewer = p.get_preview_canvas3D()->get_gcode_viewer();
+    if (index == p.get_partplate_list().get_curr_plate_index() && viewer.has_data())
+        out["layers"] = viewer.get_layers_count();
+    return out;
+}
+
+ToolDef start_tool()
+{
+    ToolDef t;
+    t.name        = "slice.start";
+    t.title       = "Start slicing";
+    t.description = "Slice a plate, as the Slice button does, and return at once with a job id. Follow it with "
+                    "slice.wait or slice.status. An already sliced, unchanged plate finishes immediately.";
+    t.read_only    = false;
+    t.input_schema = {{"type", "object"}, {"properties", {{"plate", plate_property()}}}, {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext& ctx) {
+        ToolResult r;
+        r.content = run_on_ui(
+            [&] {
+                GUI::Plater& p = plater();
+                if (p.model().objects.empty())
+                    throw ToolError("PRECONDITION_FAILED", "Nothing to slice; import a model first");
+                if (job_status(JobKind::Slice).running() || p.background_process().running())
+                    throw ToolError("BUSY", "Slicing is already running", job_status(JobKind::Slice).to_json());
+                const int       index = use_plate(p, args);
+                AutomationScope scope(ctx);
+                begin_job(JobKind::Slice, index);
+                // What the Slice button does (MainFrame.cpp, m_slice_btn): leave gizmos, update, offer the
+                // filament grouping dialog where it applies, slice through the Plater's handler (extruder
+                // tables, reslice()), show the Preview tab. The event is processed here, not posted, so
+                // the outcome is known before returning.
+                p.exit_gizmo();
+                p.update(true, true);
+                bool force_grouping = false;
+#ifdef __linux__
+                PresetBundle* bundle = GUI::wxGetApp().preset_bundle; // get_printer_extruder_count() is not const
+                force_grouping = bundle != nullptr && bundle->is_bbl_vendor() && bundle->get_printer_extruder_count() == 2;
+#endif
+                if (!GUI::try_pop_up_before_slice(false, &p, p.get_partplate_list().get_curr_plate(), force_grouping)) {
+                    end_job(JobKind::Slice, "cancelled", "The filament grouping dialog before slicing was not confirmed");
+                    return job_status(JobKind::Slice).to_json();
+                }
+                GUI::SimpleEvent evt(GUI::EVT_GLTOOLBAR_SLICE_PLATE, &p);
+                p.GetEventHandler()->ProcessEvent(evt);
+                GUI::wxGetApp().mainframe->select_tab(wxString(TAB_ID_PREVIEW));
+                if (!p.background_process().running()) {
+                    // reslice() returned without starting: nothing to do, or the plate cannot be sliced.
+                    if (p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
+                        end_job(JobKind::Slice, "finished");
+                    else {
+                        const std::string why = p.background_process().validate().string;
+                        end_job(JobKind::Slice, "error", why.empty() ? "Slicing did not start; see the diagnostics" : why);
+                    }
+                }
+                return job_status(JobKind::Slice).to_json();
+            },
+            ctx);
+        return r;
+    };
+    return t;
+}
+
+ToolDef status_tool()
+{
+    ToolDef t;
+    t.name         = "slice.status";
+    t.title        = "Slicing status";
+    t.description  = "State (running, finished, cancelled, error), progress and status text of the latest slicing job.";
+    t.input_schema = {{"type", "object"}, {"properties", {{"job_id", {{"type", "integer"}}}}}, {"additionalProperties", false}};
+    t.run          = [](const json& args, CallContext&) {
+        const JobStatus s = job_status(JobKind::Slice);
+        if (args.contains("job_id") && args["job_id"].get<std::uint64_t>() != s.job_id)
+            throw ToolError("NOT_FOUND", "No such slicing job; the latest is " + std::to_string(s.job_id));
+        ToolResult r;
+        r.content = s.to_json();
+        return r;
+    };
+    return t;
+}
+
+ToolDef wait_tool()
+{
+    ToolDef t;
+    t.name         = "slice.wait";
+    t.title        = "Wait for slicing";
+    t.description  = "Wait until the slicing job ends and return its final status, with the slice.result payload when it finished.";
+    t.input_schema = {{"type", "object"},
+                      {"properties", {{"job_id", {{"type", "integer"}}}, {"timeout_ms", {{"type", "integer"}, {"minimum", 1000}, {"default", 600000}}}}},
+                      {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext& ctx) {
+        const JobStatus s = wait_job(JobKind::Slice, args.value("job_id", std::uint64_t(0)), timeout_of(args, std::chrono::minutes(10)), ctx);
+        ToolResult r;
+        r.content = s.to_json();
+        if (s.state == "finished")
+            r.content["result"] = run_on_ui([&] { return slice_result(plater(), s.plate); }, ctx);
+        return r;
+    };
+    return t;
+}
+
+ToolDef result_tool()
+{
+    ToolDef t;
+    t.name         = "slice.result";
+    t.title        = "Slicing result";
+    t.description  = "Printability, warnings, print time, filament use and layer count of a sliced plate.";
+    t.input_schema = {{"type", "object"}, {"properties", {{"plate", plate_property()}}}, {"additionalProperties", false}};
+    t.run          = [](const json& args, CallContext& ctx) {
+        ToolResult r;
+        r.content = run_on_ui(
+            [&] {
+                GUI::Plater& p = plater();
+                return slice_result(p, args.contains("plate") ? args["plate"].get<int>() : p.get_partplate_list().get_curr_plate_index());
+            },
+            ctx);
+        return r;
+    };
+    return t;
+}
+
+ToolDef export_tool()
+{
+    ToolDef t;
+    t.name        = "export.gcode";
+    t.title       = "Export G-code";
+    t.description = "Write a sliced plate's G-code to a file, as Export G-code does, and wait until it is written. "
+                    "The path is absolute or starts with ~/, in the home folder outside hidden folders; missing folders "
+                    "are created. An existing file is replaced only with overwrite: true.";
+    t.read_only    = false;
+    t.destructive  = true; // may replace a file
+    t.input_schema = {{"type", "object"},
+                      {"required", {"path"}},
+                      {"properties",
+                       {{"path", {{"type", "string"}}},
+                        {"plate", plate_property()},
+                        {"overwrite", {{"type", "boolean"}, {"default", false}}},
+                        {"timeout_ms", timeout_property()}}},
+                      {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext& ctx) {
+        const boost::filesystem::path path = check_write_path(default_path_policy(), args["path"], args.value("overwrite", false));
+        const std::chrono::milliseconds timeout = timeout_of(args, std::chrono::minutes(2));
+        const json started = run_on_ui(
+            [&] {
+                GUI::Plater& p = plater();
+                if (job_status(JobKind::Export).running() || p.is_export_gcode_scheduled())
+                    throw ToolError("BUSY", "Another G-code export is running");
+                if (job_status(JobKind::Slice).running() || p.background_process().running())
+                    throw ToolError("BUSY", "Slicing is running; wait for it with slice.wait");
+                const int index = use_plate(p, args);
+                if (!p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
+                    throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start first");
+                AutomationScope scope(ctx);
+                const std::uint64_t id = begin_job(JobKind::Export, index, path.string());
+                p.export_gcode_to(path);
+                // export_gcode returns silently when it cannot export (invalid state, another export).
+                if (!p.is_export_gcode_scheduled())
+                    end_job(JobKind::Export, "error", "AISlicer did not start the export; see the diagnostics");
+                return json{{"job_id", id}};
+            },
+            ctx);
+        const JobStatus s = wait_job(JobKind::Export, started["job_id"], timeout, ctx);
+        if (s.state != "finished")
+            throw ToolError(s.state == "cancelled" ? "CANCELLED" : "INTERNAL", s.error.empty() ? "The export failed" : s.error, s.to_json());
+        boost::system::error_code ec;
+        const auto bytes = boost::filesystem::file_size(path, ec);
+        if (ec)
+            throw ToolError("INTERNAL", "The export reported success but " + path.string() + " is missing", s.to_json());
+        ToolResult r;
+        r.content = {{"path", path.string()}, {"bytes", bytes}, {"plate", s.plate}};
+        if (!s.diagnostics.empty())
+            r.content["diagnostics"] = s.diagnostics;
+        return r;
+    };
+    return t;
+}
+
+} // namespace
+
+void register_slice_tools(Registry& registry)
+{
+    registry.add(start_tool());
+    registry.add(status_tool());
+    registry.add(wait_tool());
+    registry.add(result_tool());
+    registry.add(export_tool());
+}
+
+} // namespace Slic3r::AISlicer

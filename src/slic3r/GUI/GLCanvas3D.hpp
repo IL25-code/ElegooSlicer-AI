@@ -1273,6 +1273,9 @@ public:
     bool has_mouse_capture() const;
 
     void render(bool only_init = false);
+    // AISlicer: the scene without overlays, drawn with the plater camera into an offscreen w x h
+    // framebuffer; RGBA rows bottom-up. Defined in src/aislicer/render/CanvasCapture.cpp.
+    bool render_offscreen(unsigned int w, unsigned int h, std::vector<unsigned char>& rgba);
     bool is_rendering_enabled()
     {
         return m_enable_render;

@@ -2,6 +2,7 @@
 // app.* tools.
 #include "Tools.hpp"
 
+#include "../AutomationScope.hpp"
 #include "../Dispatcher.hpp"
 #include "../Registry.hpp"
 #include "../RpcServer.hpp"
@@ -9,11 +10,21 @@
 #include <libslic3r/Utils.hpp>
 #include <libslic3r_version.h>
 #include <slic3r/GUI/BuildCommit.hpp>
+#include <slic3r/GUI/GUI_App.hpp>
+#include <slic3r/GUI/Plater.hpp>
 #include <slic3r/GUI/OpenGLManager.hpp>
 
 #include <utility>
 
 namespace Slic3r::AISlicer {
+
+GUI::Plater& plater()
+{
+    GUI::Plater* p = wxTheApp != nullptr ? GUI::wxGetApp().plater() : nullptr;
+    if (p == nullptr)
+        throw ToolError("PRECONDITION_FAILED", "AISlicer's main window is not ready yet");
+    return *p;
+}
 
 void register_app_tools(Registry& registry)
 {
@@ -21,7 +32,8 @@ void register_app_tools(Registry& registry)
     info.name        = "app.info";
     info.title       = "AISlicer status";
     info.description = "Version, build, data directory and OpenGL renderer of the running AISlicer. "
-                       "gl is null until the 3D view has been initialised.";
+                       "gl is null until the 3D view has been initialised. dialogs counts the dialogs AISlicer "
+                       "answered for agents and the dialogs shown to the user since MCP started.";
     info.run         = [](const json&, CallContext& ctx) {
         ToolResult r;
         r.content = run_on_ui(
@@ -34,12 +46,14 @@ void register_app_tools(Registry& registry)
                                {"version", gl.get_version()},
                                {"glsl_version", gl.get_glsl_version()},
                                {"core_profile", gl.is_core_profile()}};
+                const DialogCounts dialogs = dialog_counts();
                 return json{{"name", SLIC3R_APP_NAME},
                             {"version", SoftFever_VERSION},
                             {"build", GUI::build_commit_label},
                             {"data_dir", data_dir()},
                             {"gl", gl_json},
-                            {"mcp_protocol", PROTOCOL_VERSION}};
+                            {"mcp_protocol", PROTOCOL_VERSION},
+                            {"dialogs", {{"answered", dialogs.answered}, {"shown", dialogs.shown}}}};
             },
             ctx);
         return r;

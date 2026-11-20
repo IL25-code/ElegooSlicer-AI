@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "Service.hpp"
 
+#include "AutomationScope.hpp"
 #include "Dispatcher.hpp"
+#include "EventHub.hpp"
 #include "Registry.hpp"
 #include "RpcServer.hpp"
 #include "Token.hpp"
@@ -52,6 +54,10 @@ void start()
         set_shutting_down(false);
         auto registry = std::make_unique<Registry>();
         register_app_tools(*registry);
+        register_settings_tools(*registry);
+        register_model_tools(*registry);
+        register_slice_tools(*registry);
+        register_render_tools(*registry);
 
         RpcServer::Options opt;
         opt.socket_path    = socket_path();
@@ -64,6 +70,12 @@ void start()
         server->start();
         g_registry = std::move(registry);
         g_server   = std::move(server);
+        // start() runs on the UI thread, where both live.
+        start_event_hub([](const json& event) {
+            if (g_server)
+                g_server->notify_all("event", event);
+        });
+        install_prompt_hook();
         BOOST_LOG_TRIVIAL(info) << "AISlicer MCP: serving on " << path;
     } catch (const std::exception& e) {
         BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: not started: " << e.what();
@@ -73,6 +85,9 @@ void start()
 void stop()
 {
     set_shutting_down(true);
+    stop_event_hub();
+    remove_prompt_hook();
+    set_background_hold(false);
     if (g_server)
         g_server->stop();
     g_server.reset();

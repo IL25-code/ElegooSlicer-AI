@@ -254,4 +254,21 @@ capture uses the canvas's GL context. Images are capped at 2048 x 2048.
 }
 ```
 
-`render.model` in M1 supports only `camera` presets and `plate`, using the thumbnail framebuffer path.
+What M1 implements of these schemas (each tool's `rpc.describe` entry is the exact contract):
+
+- `model.import`: `paths` and `timeout_ms`. `as_single_object`, `plate`, `auto_arrange` and `repair`
+  come later.
+- `settings.*`: preset scope only, `scope: {preset_type}`; without a scope each key goes to the
+  preset that owns it. Values are the JSON form of `settings.describe` (`"15%"` or `15` for a percent)
+  or Orca's serialized text as a string. Range (`min`/`max`) and Orca's strict parser are checked for
+  the whole batch before anything is written.
+- `slice.start`: `plate` as an integer (no `"all"` yet). `slice.wait` returns the `slice.result`
+  payload under `result` when the job finished.
+- `export.gcode`: needs a sliced plate (`PRECONDITION_FAILED` otherwise) and waits for the file;
+  returns `{path, bytes, plate}`.
+- `render.model` and `render.preview`: `camera` presets only, drawn offscreen with
+  `GLCanvas3D::render_offscreen` ([spike](spikes/preview-capture.md)); `render.model` frames the
+  current plate's objects, `render.preview` the toolpaths of the chosen layers. `render.preview`
+  refuses an unsliced plate (`PRECONDITION_FAILED`) rather than show the Preview tab, which would
+  start slicing. `plate`, `show_travel` and the legend come later.
+- `app.info` also reports `dialogs: {answered, shown}`.

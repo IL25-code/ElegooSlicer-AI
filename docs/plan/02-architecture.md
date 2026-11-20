@@ -325,14 +325,22 @@ Every successful result also carries `diagnostics[]` (captured prompts and warni
 
 ## 9. Events and notifications
 
-The EventHub binds on the UI thread (in addition to, not instead of, the Plater handlers). Every
-EventHub handler calls `evt.Skip()` so the Plater's own handler bound with `q->Bind`
-(`Plater.cpp:8263-8266`) still runs; a missing `Skip()` would silently break the GUI's slice-complete
-handling.
+The EventHub observes the Plater's events in addition to, not instead of, the Plater handlers
+(`Plater.cpp:8263-8266`). `EVT_PROCESS_COMPLETED` is file-local to `Plater.cpp` (its `wxDEFINE_EVENT`
+has no declaration elsewhere), so the hub cannot `Bind` it; it installs a `wxEventFilter` that matches
+the events by class and always returns `Event_Skip`, so every event still reaches the Plater. It ends
+a job with a posted call, after the Plater's own completion handler has stored the result and
+refreshed the preview. The hub follows the jobs an agent started (one slicing job, one export job)
+and wakes `slice.wait` and `export.gcode` waiters on the RPC thread.
 
-- `EVT_SLICING_UPDATE` -> progress percentage and status text.
-- `EVT_PROCESS_COMPLETED` -> `{plate, status: finished|cancelled|error, error_message}`.
-- `EVT_EXPORT_FINISHED` -> export done.
+- `SlicingStatusEvent` (`EVT_SLICING_UPDATE`) -> progress percentage and status text,
+  `event` `slice.progress`.
+- `SlicingProcessCompletedEvent` (`EVT_PROCESS_COMPLETED`) -> `{state: finished|cancelled|error,
+  error}`, `event` `slice.completed`. An export runs the background process again and ends with the
+  same event (a failed export carries an `ExportError`), so it also ends an export job
+  (`event` `export.finished`); `EVT_EXPORT_FINISHED` is not needed.
+- A job that never starts (`reslice()` returns early: nothing changed, or the plate cannot be sliced)
+  sends no event; `slice.start` ends it at once from the background process state.
 - Model changed: after every action, and for user GUI edits through a light hook (one call in
   `Plater::priv` where the undo snapshot is taken, so all user edits are seen) -> `model.changed`
   with the snapshot name.
@@ -351,21 +359,25 @@ src/aislicer/
   CMakeLists.txt          aislicer_core static library, option AISLICER_MCP (default ON)
   Registry.{hpp,cpp}      ActionDef registry, rpc.describe
   Dispatcher.{hpp,cpp}    run_on_ui, queue, timeouts, re-entrancy guard
-  AutomationScope.*       prompt policy, wxModalDialogHook, diagnostics, TakeSnapshot
+  AutomationScope.*       wxModalDialogHook, diagnostics, TakeSnapshot, human confirmation
+  PromptPolicy.*          the answer for a described dialog (no wx; unit-tested)
+  PathPolicy.*            path allowlist for import and export
   RpcServer.*             Asio Unix socket (+ optional TCP), auth, JSON-RPC framing
-  EventHub.*              event bindings, waiters, notifications
-  SettingsSchema.*        print_config_def -> JSON Schema
-  actions/                one file per domain: settings, presets, project, model, plates,
-                          paint, slice, export, render, printer
-  render/CanvasCapture.*  FBO capture of the 3D view and the G-code preview
-  ui/                     confirmation dialog, preferences page, status indicator
+  EventHub.*              event filter, slicing and export jobs, waiters, notifications
+  SettingsSchema.*        print_config_def -> JSON Schema, JSON <-> Orca's serialized values
+  Service.*               start/stop, gated on AISLICER_MCP=1
+  tools/                  one file per domain: app, settings, model, slice (with export), render;
+                          later presets, project, plates, paint, printer
+  render/CanvasCapture.*  GLCanvas3D::render_offscreen, FBO capture of either canvas
+  ui/                     preferences page, status indicator (later)
 tools/aislicer-mcp/       Rust adapter (cargo crate, rmcp), protocol in 08-core-protocol.md
 tests/aislicer/           Catch2 unit tests for registry, schema, dispatcher, policy
-tests/aislicer-e2e/       Rust (rmcp client) tests driving a real AISlicer under Xvfb through the adapter
+tests/aislicer-e2e/       Rust tests driving a real AISlicer under Xvfb through the adapter
 docs/plan/                this plan
 ```
 
-Upstream files touched (target: under 15 files, under 150 changed lines total):
+Upstream files touched (target: under 15 files, under 150 changed lines total). The table below is
+the plan; the hooks as built are listed in [upstream-hooks.md](upstream-hooks.md).
 
 | File | Change |
 |---|---|
@@ -376,7 +388,7 @@ Upstream files touched (target: under 15 files, under 150 changed lines total):
 | `src/slic3r/GUI/GUI_App.cpp` | start/stop the MCP core in `OnInit`/`OnExit` (about 6 lines) |
 | `src/slic3r/GUI/AboutDialog.cpp` | credits text |
 | `src/libslic3r/utils.cpp` + `src/libslic3r/Config.cpp` | `header_slic3r_generated()` (`:1561`) and the matching G-code header accept (`Config.cpp` around `:1417`), only for decision 5 |
-| `src/slic3r/GUI/GLCanvas3D.hpp` | possibly one public method for capture (decided in the M0 spike) |
+| `src/slic3r/GUI/GLCanvas3D.hpp` | one public method, `render_offscreen(w, h, rgba)`, declared only; its body is in `src/aislicer/render/` ([spike](spikes/preview-capture.md)) |
 | `src/slic3r/GUI/Plater.hpp/.cpp` | public `export_gcode_to(path, plate)` that calls `Plater::priv::export_gcode(output_path, removable)` (`Plater::export_gcode`, `Plater.cpp:19995`, calls it after its file dialog, around `:20068`); model-changed notification hook; any other function extractions under option A |
 | `src/slic3r/GUI/Tab.cpp` | extraction of the unsaved-changes transfer step so `presets.select` can run it without `UnsavedChangesDialog` (M2) |
 | `.gitignore` | one appended block (07-repo-and-branding.md) |

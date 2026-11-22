@@ -12,6 +12,10 @@
 #include <string>
 
 #ifdef _WIN32
+#include <catch2/generators/catch_generators.hpp>
+
+#include <windows.h>
+
 #include <cctype>
 #include <cstdlib>
 #endif
@@ -146,6 +150,43 @@ TEST_CASE("AppData under home is closed like a dot-directory", "[AISlicer][PathP
     CHECK(code_of([&] { check_read_path(h.policy, "~/appdata/roaming/x.stl"); }) == "PERMISSION_DENIED");
     CHECK(code_of([&] { check_write_path(h.policy, "~/AppData/Local/new.gcode", false); }) == "PERMISSION_DENIED");
     CHECK_FALSE(fs::exists(h.dir / "AppData" / "Local"));
+}
+
+TEST_CASE("Short 8.3 names of closed folders are refused", "[AISlicer][PathPolicy]")
+{
+    TempHome h;
+    fs::create_directories(h.dir / "AppData" / "Roaming");
+    TempHome::touch(h.dir / "AppData" / "Roaming" / "x.stl");
+    fs::create_directories(h.dir / ".hidden");
+    TempHome::touch(h.dir / ".hidden" / "x.stl");
+    // AppData fits the 8.3 format and normally has no alias of its own; a dot-folder always needs one.
+    int aliased = 0;
+    for (const char* closed : {"AppData", ".hidden"}) {
+        const fs::path dir = h.dir / closed;
+        wchar_t        buf[MAX_PATH];
+        const DWORD    n     = ::GetShortPathNameW(dir.wstring().c_str(), buf, MAX_PATH);
+        const fs::path alias = fs::path(std::wstring(buf, n)).filename();
+        if (n == 0 || n >= MAX_PATH || alias == dir.filename())
+            continue;
+        ++aliased;
+        INFO(closed << " as " << alias.string());
+        const std::string read  = "~/" + alias.string() + (std::string(closed) == "AppData" ? "/Roaming/x.stl" : "/x.stl");
+        const std::string write = "~/" + alias.string() + "/new.gcode";
+        CHECK(code_of([&] { check_read_path(h.policy, read); }) == "PERMISSION_DENIED");
+        CHECK(code_of([&] { check_write_path(h.policy, write, false); }) == "PERMISSION_DENIED");
+        CHECK_FALSE(fs::exists(dir / "new.gcode"));
+    }
+    if (aliased == 0)
+        SKIP("The volume of " << h.dir.string() << " has no 8.3 names");
+}
+
+TEST_CASE("Windows device names are refused as file names", "[AISlicer][PathPolicy]")
+{
+    TempHome h;
+    const std::string name = GENERATE("NUL", "CON", "COM1", "LPT1", "COM1.gcode", "nul.gcode", "AUX.3mf", "PRN");
+    CHECK(code_of([&] { check_write_path(h.policy, "~/out/" + name, true); }) == "INVALID_ARGUMENT");
+    CHECK(code_of([&] { check_read_path(h.policy, "~/models/" + name); }) != "OK");
+    CHECK(code_of([&] { check_write_path(h.policy, "~/" + name + "/x.gcode", false); }) == "INVALID_ARGUMENT");
 }
 
 #else

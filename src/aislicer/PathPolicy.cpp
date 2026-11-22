@@ -40,9 +40,49 @@ fs::path fold(const fs::path& p)
     ::CharUpperBuffW(s.data(), static_cast<DWORD>(s.size()));
     return fs::path(s);
 }
+
+// `p` with 8.3 short names (APPDA~1) spelled out as far as it exists, so a closed folder cannot be
+// reached through its alias. Drive paths only: a lookup must never reach out to a network host.
+fs::path long_names(const fs::path& p)
+{
+    const std::wstring s = p.wstring();
+    if (s.size() < 3 || s[1] != L':')
+        return p;
+    fs::path head = p;
+    fs::path tail;
+    while (head.has_relative_path()) {
+        std::wstring buf(MAX_PATH, L'\0');
+        DWORD        n = ::GetLongPathNameW(head.wstring().c_str(), buf.data(), static_cast<DWORD>(buf.size()));
+        if (n >= buf.size()) {
+            buf.resize(n);
+            n = ::GetLongPathNameW(head.wstring().c_str(), buf.data(), n);
+        }
+        if (n != 0 && n < buf.size()) {
+            buf.resize(n);
+            return tail.empty() ? fs::path(buf) : fs::path(buf) / tail;
+        }
+        tail = tail.empty() ? head.filename() : head.filename() / tail;
+        head = head.parent_path();
+    }
+    return p;
+}
+
+// CON, NUL, COM1 and the rest name devices in every folder and with any extension.
+bool is_device_name(const fs::path& part)
+{
+    std::wstring stem = part.wstring().substr(0, part.wstring().find(L'.'));
+    while (!stem.empty() && stem.back() == L' ')
+        stem.pop_back();
+    ::CharUpperBuffW(stem.data(), static_cast<DWORD>(stem.size()));
+    if (stem == L"CON" || stem == L"PRN" || stem == L"AUX" || stem == L"NUL" || stem == L"CONIN$" || stem == L"CONOUT$")
+        return true;
+    const std::wstring digits = L"0123456789¹²³";
+    return stem.size() == 4 && (stem.rfind(L"COM", 0) == 0 || stem.rfind(L"LPT", 0) == 0) && digits.find(stem[3]) != std::wstring::npos;
+}
 #else
 fs::path plain(const fs::path& p) { return p; }
 const fs::path& fold(const fs::path& p) { return p; }
+const fs::path& long_names(const fs::path& p) { return p; }
 #endif
 
 fs::path expand(const PathPolicy& policy, const std::string& path)
@@ -57,6 +97,9 @@ fs::path expand(const PathPolicy& policy, const std::string& path)
     // A colon past the drive letter names an alternate data stream.
     if (s.find(L':', 2) != std::wstring::npos)
         throw ToolError("INVALID_ARGUMENT", "The path \"" + path + "\" contains a colon after the drive letter");
+    for (const fs::path& part : p.relative_path())
+        if (is_device_name(part))
+            throw ToolError("INVALID_ARGUMENT", "The path \"" + path + "\" uses the Windows device name \"" + part.string() + "\"");
 #else
     if (path.rfind("~/", 0) == 0)
         return policy.home / path.substr(2);
@@ -70,11 +113,11 @@ fs::path expand(const PathPolicy& policy, const std::string& path)
 // `resolved` has no symlinks or dot segments left.
 void require_allowed(const PathPolicy& policy, const fs::path& resolved_path, const std::string& original)
 {
-    const fs::path            resolved = plain(resolved_path);
+    const fs::path            resolved = long_names(plain(resolved_path));
     boost::system::error_code ec;
-    fs::path home = plain(fs::canonical(policy.home, ec));
+    fs::path home = long_names(plain(fs::canonical(policy.home, ec)));
     if (ec)
-        home = plain(policy.home.lexically_normal());
+        home = long_names(plain(policy.home.lexically_normal()));
     const fs::path rel = fold(resolved).lexically_relative(fold(home));
     bool allowed = !rel.empty() && rel != "." && *rel.begin() != "..";
     for (const fs::path& part : rel)
@@ -92,7 +135,7 @@ void require_allowed(const PathPolicy& policy, const fs::path& resolved_path, co
         throw ToolError("PERMISSION_DENIED", "The path \"" + original + "\" is outside the folders AISlicer lets an agent use: " +
                                                  home.string() + hidden);
     if (!policy.data_dir.empty()) {
-        const fs::path data   = plain(fs::weakly_canonical(policy.data_dir));
+        const fs::path data   = long_names(plain(fs::weakly_canonical(policy.data_dir)));
         const fs::path inside = fold(resolved).lexically_relative(fold(data));
         if (!inside.empty() && *inside.begin() != "..")
             throw ToolError("PERMISSION_DENIED", "The path \"" + original + "\" is inside AISlicer's data folder " +

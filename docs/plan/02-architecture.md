@@ -268,8 +268,10 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   canonicalised before the check, which resolves symlinks and, on Windows, junctions. Overwrites
   require `overwrite: true`. On Windows the home is `%USERPROFILE%` unless `HOME` is set, `AppData`
   below it is closed like a dot-directory, names compare case-insensitively, `\\?\` prefixes are
-  removed before the check, and network and device paths (`\\server\share`, `\\?\UNC\`, `\\.\`) and
-  alternate data streams (a colon after the drive letter) are refused.
+  removed and 8.3 short names (`HIDDEN~1`) spelled out before the check, and network and device
+  paths (`\\server\share`, `\\?\UNC\`, `\\.\`), device names in any folder and with any extension
+  (`NUL`, `CON`, `COM1.gcode`) and alternate data streams (a colon after the drive letter) are
+  refused.
 - **Dangerous settings, defined by rule, not by hand.** Two classes, computed from
   `print_config_def` at startup so new upstream keys are covered automatically:
   - *Code and machine-control settings:* `post_process` (`PrintConfig.cpp:6194`, runs scripts on the

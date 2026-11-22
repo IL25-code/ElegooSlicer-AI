@@ -58,6 +58,45 @@ At startup, the GUI shows a modal dialog asking whether to use the system SSL ce
 The Linux binary is `build/src/Release/orca-slicer` (upstream already sets that output name); the
 package is `build/package`. Install `ccache` for faster rebuilds.
 
+## Windows build
+
+Native MSVC build with `build_win.bat` (measured on a Windows 11 PC, 32 GB RAM, kept under 8 GB
+for development). Prerequisites:
+
+- Visual Studio Build Tools 2022 with MSVC 14.44 and the Windows SDK 10.0.26100. Its bundled CMake
+  (3.31) and Ninja are enough; no separate CMake install is needed. They live in
+  `Common7\IDE\CommonExtensions\Microsoft\CMake\{CMake\bin,Ninja}` under the Build Tools folder and
+  must be on `PATH`.
+- Strawberry Perl, for OpenSSL's `Configure`. The Perl that ships with Git (MSYS) does not work for
+  the MSVC targets. Its installer (also what `build_win.bat -u` runs through WinGet) is a
+  per-machine MSI and needs administrator rights once.
+- Git, and Rust with the MSVC toolchain (`rustup`, per user) for the adapter and the E2E crate.
+
+Commands that worked, from PowerShell (call the script by its full path: `cmd` started from
+PowerShell does not inherit `Set-Location`):
+
+```powershell
+$cm = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake'
+$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ";$cm\CMake\bin;$cm\Ninja"
+cmd /c "C:\dev\AISlicer\build_win.bat -d -j 4"            # dependencies into deps\build
+cmd /c "C:\dev\AISlicer\build_win.bat -s --tests -j 4"    # app and tests into build\
+ctest --test-dir C:\dev\AISlicer\build\tests -C Release -L AISlicer --output-on-failure
+```
+
+With the Visual Studio generator `-j 4` sets `CL_MPCount=4` and MSBuild builds one project at a
+time, so at most four compilers run; that stays under 8 GB.
+
+| Step | Measured |
+|---|---|
+| `-d` dependencies | 36 min 28 s |
+| `-s --tests` app and tests, first build | 50 min 18 s |
+| `OrcaSlicer` after a change in `src/aislicer/` (`cmake --build build --config Release --target OrcaSlicer`) | 35 s |
+| Disk | `deps\build` 7.1 GB, `build` 16 GB |
+
+The app is `build\src\Release\orca-slicer.exe` (most of the code is in `OrcaSlicer.dll` next to
+it). Start it with MCP enabled with `$env:AISLICER_MCP = "1"` before launching it; its data folder
+is `%APPDATA%\AISlicer` unless `--datadir` is given.
+
 ## Linux reference build in WSL2
 
 On a Windows machine the Linux build and the Linux E2E suites run in WSL2 (Ubuntu 24.04) with the

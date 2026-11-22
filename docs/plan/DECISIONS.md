@@ -21,6 +21,8 @@ sentence decided from what was interpreted or defaulted; anything marked *assume
 | 13 | CI | Hybrid: self-hosted runner on the dev machine for C++ build and E2E; hosted runners only for cheap jobs. | owner (recommendation accepted) | 06-build-ci.md |
 | 14 | Distribution | Private use only for now. Revisit AGPL source-offer setup before anyone else gets a binary. | assumed (no recommendation was made) | 07-repo-and-branding.md |
 | 15 | Remaining gizmos | After v1 (M6+), in the order needed. | assumed (proposed, not asked) | 01-feasibility.md |
+| 16 | Windows transport | AISlicer runs natively on Windows, and the core's transport there is a **named pipe**, `\\.\pipe\aislicer-<user SID>`: owner-only DACL, remote clients rejected, first instance exclusive, and each side checks that the other process runs as the same user SID. Same JSON-RPC framing, handshake and error codes as the Unix socket; still no TCP listener. | owner | 08-core-protocol.md, 02-architecture.md §6 |
+| 17 | Windows E2E | The four E2E suites also run on Windows, on the **real desktop** (no virtual display): the harness finds AISlicer's windows with `EnumWindows`, clicks and types with `SendInput`, and captures the screen with `BitBlt`. The PC must be left alone while a suite runs. | owner | 04-roadmap.md, 06-build-ci.md |
 
 ## Lightweight and fast: what that means concretely
 

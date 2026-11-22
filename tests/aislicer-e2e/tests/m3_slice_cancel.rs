@@ -19,7 +19,7 @@ use serde_json::json;
 const CYCLES: u64 = 100;
 
 #[test]
-#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb"]
+#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb (the desktop on Windows)"]
 fn m3_slice_cancel() {
     let mut app = App::start("m3_cancel", &[]);
     // A tall object with gyroid infill takes seconds to slice, long enough to be cancelled.

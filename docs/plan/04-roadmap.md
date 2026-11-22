@@ -18,8 +18,9 @@ Effort figures are rough estimates for one developer working with an AI assistan
   each mutating call's undo step (one step named `AI: <tool>`; undo restores the model and the list
   exactly; redo restores the result). `m3_plates_output.rs` does the same for the plate tools (with
   the plates in the compared state) and compares each plate's `export.gcode` file with the GUI's own
-  export, driven by clicks and keys through XTest; `m3_slice_cancel.rs` runs 100 start/cancel cycles.
-- **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts Xvfb and a real AISlicer with
+  export, driven by clicks and keys through XTest (`SendInput` on Windows); `m3_slice_cancel.rs` runs 100 start/cancel cycles.
+- **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts Xvfb (on Windows, nothing: AISlicer runs on
+  the real desktop, which must be left alone meanwhile; DECISIONS.md #17) and a real AISlicer with
   `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a temporary `HOME` (the path allowlist), connects through the stdio adapter
   with an MCP client over stdio, and drives scenarios. Startup readiness is detected, never
   timed (06-build-ci.md, "Dev loop"). The adapter alone is already covered by `tools/aislicer-mcp/tests/stdio_e2e.rs` against a mock core. Fixtures: a calibration cube STL, a STEP part, a

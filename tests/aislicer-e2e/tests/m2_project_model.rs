@@ -114,7 +114,7 @@ fn printer_b() -> Value {
 }
 
 #[test]
-#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb"]
+#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb (the desktop on Windows)"]
 fn m2_project_model() {
     let extra = [
         ("process", user_preset(json!({"type": "process", "name": "E2E Process Fine", "layer_height": "0.12",

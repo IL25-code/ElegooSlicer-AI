@@ -18,7 +18,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use aislicer_e2e::{App, Mcp, Run, app_log, presets, write_json};
+use aislicer_e2e::{App, Mcp, Run, app_log, presets, tcp_listeners, write_json, write_private};
 use serde_json::json;
 
 /// (width, height, pixels that differ from the top-left pixel) of a PNG.
@@ -126,14 +126,12 @@ fn scenario(index: usize) {
     }
     assert_ne!(first10.images[0], all.images[0], "layers 1-10 and all layers render the same picture");
 
-    // The core serves only the Unix socket: AISlicer has no TCP listener.
-    let ss = Command::new("ss").arg("-ltnpH").output().expect("run ss");
-    let listeners = String::from_utf8_lossy(&ss.stdout);
-    assert!(!listeners.contains(&format!("pid={},", app.app.0.id())), "AISlicer listens on TCP:\n{listeners}");
+    // The core serves only the Unix socket (the named pipe on Windows): AISlicer has no TCP listener.
+    let listeners = tcp_listeners(app.app.0.id());
+    assert!(listeners.is_empty(), "AISlicer listens on TCP:\n{}", listeners.join("\n"));
     // A client with the wrong token is refused at the handshake.
     let wrong = run.dir.join("wrong_token");
-    fs::write(&wrong, "0".repeat(64)).unwrap();
-    fs::set_permissions(&wrong, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    write_private(&wrong, &"0".repeat(64));
     let refused = Mcp::start(&app.adapter, &app.socket, &wrong).call("aislicer_status", json!({}));
     assert!(refused.is_error, "a wrong token was accepted: {}", refused.body);
     assert!(refused.body["error"].as_str().unwrap_or_default().contains("core error -32001"), "{}", refused.body);
@@ -156,7 +154,7 @@ fn scenario(index: usize) {
 }
 
 #[test]
-#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb"]
+#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb (the desktop on Windows)"]
 fn m1_scenario() {
     let runs: usize = std::env::var("AISLICER_E2E_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     for i in 0..runs {

@@ -13,7 +13,7 @@
 //! ```
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use aislicer_e2e::{App, Mcp, artifacts, click_at, cubes_stl, grab_screen, keys_for, type_at, window_centre, window_rect_containing};
@@ -140,7 +140,7 @@ fn difference(a: &[u8], b: &[u8]) -> f64 {
 }
 
 #[test]
-#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb"]
+#[ignore = "needs a built AISlicer, aislicer-mcp and Xvfb (the desktop on Windows)"]
 fn m3_plates_output() {
     let mut app = App::start("m3", &[]);
     fs::write(app.run.home.join("models/small.stl"), cubes_stl(10, &[0])).unwrap();
@@ -148,7 +148,7 @@ fn m3_plates_output() {
     let shots = artifacts().join("m3/shots");
     fs::create_dir_all(&shots).unwrap();
     // The file dialog path is typed, so it stays short and plain.
-    let gui_out = PathBuf::from(format!("/tmp/aisl-m3-gui-{}", std::process::id()));
+    let gui_out = std::env::temp_dir().join(format!("aisl-m3-gui-{}", std::process::id()));
     let _ = fs::remove_dir_all(&gui_out);
     fs::create_dir_all(&gui_out).unwrap();
     let display = app.display.clone();

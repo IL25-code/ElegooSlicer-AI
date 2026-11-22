@@ -158,7 +158,9 @@ AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aisli
   `peer_is_same_user`).
 - E2E on Windows: the same `cargo test` command, from a normal (not elevated) shell. There is no
   Xvfb; AISlicer opens on the desktop and the harness clicks and types with real input, so nobody
-  may use the PC while a suite runs, and suites run one at a time. The pipe is
+  may use the PC while a suite runs, and suites run one at a time. `m3_plates_output` clicks the
+  plate thumbnail and the Export button at fixed offsets in the main window, which hold at 100 %
+  display scale (the window opens at the same 1200 x 800 client size as under Xvfb). The pipe is
   `\\.\pipe\aisl-<suite>-<pid>`; the no-TCP check reads `netstat -ano`. A client of another user is
   again not checked live; `tests/aislicer` checks the owner-only DACL, the refusal of a squatted
   pipe name, and the SID comparison (`win::process_is_current_user`) with the System process.

@@ -74,7 +74,10 @@ fn without_timestamp(path: &Path) -> Vec<u8> {
 
 /// Exports plate `plate`'s G-code the way a person does in the Preview: a click on the plate's
 /// thumbnail in the plate list, a click on the Export G-code file button, and the path typed into the
-/// file dialog. The positions are those of the 1200 x 800 main window on the 1920 x 1080 Xvfb screen.
+/// file dialog. The positions are those of the 1200 x 800 main window on the 1920 x 1080 Xvfb screen;
+/// on Windows the main window opens at the same client size, so they hold at 100 % display scale.
+/// shortcut: fixed offsets break under other Windows display scales or a different window size; read
+/// the positions from the window then.
 fn gui_export_gcode(display: &str, shots: &Path, plate: i32, out: &Path) {
     // The main window's title is the project name, "Untitled" here.
     let Some((x, y, w, _)) = window_rect_containing(display, "Untitled") else {

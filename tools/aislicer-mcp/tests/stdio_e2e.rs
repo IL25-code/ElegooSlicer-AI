@@ -28,7 +28,7 @@ mod net {
     use tokio::net::{UnixListener, UnixStream};
 
     pub fn address(dir: &Path) -> PathBuf {
-        address(&dir)
+        dir.join("rpc.sock")
     }
 
     pub struct Listener(UnixListener);

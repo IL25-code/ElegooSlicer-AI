@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! End-to-end: the real `aislicer-mcp` binary, driven over stdio with raw MCP JSON-RPC (as an MCP
-//! client would), talking to a mock AISlicer core on a real Unix socket.
+//! client would), talking to a mock AISlicer core on a real Unix socket or named pipe.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixListener;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -23,19 +22,99 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
+mod net {
+    use std::path::{Path, PathBuf};
+    use tokio::net::{UnixListener, UnixStream};
+
+    pub fn address(dir: &Path) -> PathBuf {
+        address(&dir)
+    }
+
+    pub struct Listener(UnixListener);
+
+    impl Listener {
+        pub fn bind(address: &Path) -> Listener {
+            Listener(UnixListener::bind(address).unwrap())
+        }
+        pub async fn accept(&mut self) -> Option<UnixStream> {
+            self.0.accept().await.ok().map(|(s, _)| s)
+        }
+    }
+
+    /// A token file closed to group and others (mode 0600), or readable by others.
+    pub fn write_token(path: &Path, content: &str, private: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, content).unwrap();
+        let mode = if private { 0o600 } else { 0o644 };
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    pub const NOT_PRIVATE: &str = "mode 0600";
+}
+
+#[cfg(windows)]
+mod net {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+
+    /// A pipe name unique to the test folder.
+    pub fn address(dir: &Path) -> PathBuf {
+        PathBuf::from(format!(r"\\.\pipe\{}", dir.file_name().unwrap().to_string_lossy()))
+    }
+
+    pub struct Listener {
+        name: PathBuf,
+        next: NamedPipeServer,
+    }
+
+    impl Listener {
+        pub fn bind(address: &Path) -> Listener {
+            let next = ServerOptions::new().first_pipe_instance(true).create(address).unwrap();
+            Listener { name: address.to_owned(), next }
+        }
+        pub async fn accept(&mut self) -> Option<NamedPipeServer> {
+            self.next.connect().await.ok()?;
+            let fresh = ServerOptions::new().create(&self.name).ok()?;
+            Some(std::mem::replace(&mut self.next, fresh))
+        }
+    }
+
+    /// This user's SID, from `whoami`, whose CSV output ends with it in quotes.
+    fn user_sid() -> String {
+        let out = Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.trim().rsplit(',').next().unwrap().trim_matches('"').to_owned()
+    }
+
+    /// A token file whose access list names this user only, or also grants everyone read access.
+    pub fn write_token(path: &Path, content: &str, private: bool) {
+        std::fs::write(path, content).unwrap();
+        let mut icacls = Command::new("icacls");
+        icacls.arg(path).args(["/inheritance:r", "/grant:r", &format!("*{}:F", user_sid())]);
+        if !private {
+            icacls.args(["/grant", "*S-1-1-0:R"]);
+        }
+        assert!(icacls.output().unwrap().status.success(), "icacls failed on {}", path.display());
+    }
+
+    pub const NOT_PRIVATE: &str = "only this user can access";
+}
+
+use net::{Listener, address, write_token};
+
 fn write_file(path: &Path, content: &str, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, content).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    write_token(path, content, mode == 0o600);
 }
 
 /// Mock core implementing docs/plan/08-core-protocol.md. Reports `rpc.cancel` ids on `cancels`.
-async fn mock_core(listener: UnixListener, cancels: mpsc::UnboundedSender<u64>) {
+async fn mock_core(mut listener: Listener, cancels: mpsc::UnboundedSender<u64>) {
     loop {
-        let Ok((stream, _)) = listener.accept().await else { return };
+        let Some(stream) = listener.accept().await else { return };
         let cancels = cancels.clone();
         tokio::spawn(async move {
-            let (read, mut write) = stream.into_split();
+            let (read, mut write) = tokio::io::split(stream);
             let mut lines = BufReader::new(read).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let msg: Value = serde_json::from_str(&line).unwrap();
@@ -177,11 +256,11 @@ fn tool_names(list: &Value) -> Vec<String> {
 
 async fn setup(tag: &str) -> (PathBuf, PathBuf, mpsc::UnboundedReceiver<u64>) {
     let dir = temp_dir(tag);
-    let socket = dir.join("rpc.sock");
+    let socket = address(&dir);
     let token_file = dir.join("mcp_token");
     write_file(&token_file, TOKEN, 0o600);
     let (tx, rx) = mpsc::unbounded_channel();
-    tokio::spawn(mock_core(UnixListener::bind(&socket).unwrap(), tx));
+    tokio::spawn(mock_core(Listener::bind(&socket), tx));
     (socket, token_file, rx)
 }
 
@@ -271,14 +350,14 @@ async fn without_core_only_status_is_listed() {
 #[tokio::test]
 async fn late_core_start_is_picked_up_by_status() {
     let dir = temp_dir("late");
-    let socket = dir.join("rpc.sock");
+    let socket = address(&dir);
     let token = dir.join("mcp_token");
     write_file(&token, TOKEN, 0o600);
     let mut c = Client::start(&socket, &token).await;
     assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
 
     let (tx, _rx) = mpsc::unbounded_channel();
-    tokio::spawn(mock_core(UnixListener::bind(&socket).unwrap(), tx));
+    tokio::spawn(mock_core(Listener::bind(&socket), tx));
     let (status, notes) = c.call_collect(3, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
     assert_eq!(status["result"]["structuredContent"]["connected"], true, "{status}");
     let changed = if notes.iter().any(|n| n["method"] == "notifications/tools/list_changed") {
@@ -339,13 +418,13 @@ async fn model_changes_notify_resource_subscribers_only() {
 #[tokio::test]
 async fn silent_core_times_out_instead_of_hanging() {
     let dir = temp_dir("silent");
-    let socket = dir.join("rpc.sock");
+    let socket = address(&dir);
     let token = dir.join("mcp_token");
     write_file(&token, TOKEN, 0o600);
-    let listener = UnixListener::bind(&socket).unwrap();
+    let mut listener = Listener::bind(&socket);
     tokio::spawn(async move {
         let mut held = Vec::new();
-        while let Ok((s, _)) = listener.accept().await {
+        while let Some(s) = listener.accept().await {
             held.push(s); // accept, never answer
         }
     });
@@ -360,8 +439,8 @@ async fn silent_core_times_out_instead_of_hanging() {
 
 #[tokio::test]
 async fn wrong_token_is_refused() {
-    let (socket, _, _) = setup("token").await;
-    let bad = socket.with_file_name("bad_token");
+    let (socket, token, _) = setup("token").await;
+    let bad = token.with_file_name("bad_token");
     write_file(&bad, "wrong", 0o600);
     let mut c = Client::start(&socket, &bad).await;
     assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
@@ -375,5 +454,5 @@ async fn token_file_others_can_read_is_refused() {
     let status = c.call(2, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
     let err = error_payload(&status);
     assert_eq!(err["connected"], false);
-    assert!(err["error"].as_str().unwrap().contains("mode 0600"), "{status}");
+    assert!(err["error"].as_str().unwrap().contains(net::NOT_PRIVATE), "{status}");
 }

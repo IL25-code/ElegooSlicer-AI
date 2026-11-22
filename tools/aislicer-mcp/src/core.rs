@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Client for the AISlicer core: newline-delimited JSON-RPC 2.0 over a Unix socket.
-//! Wire contract: docs/plan/08-core-protocol.md.
+//! Client for the AISlicer core: newline-delimited JSON-RPC 2.0 over a Unix socket, or a named
+//! pipe on Windows. Wire contract: docs/plan/08-core-protocol.md.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -10,9 +10,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Mutex, mpsc, oneshot};
+
+#[cfg(unix)]
+type Reader = tokio::net::unix::OwnedReadHalf;
+#[cfg(unix)]
+type Writer = tokio::net::unix::OwnedWriteHalf;
+#[cfg(windows)]
+type Reader = tokio::io::ReadHalf<tokio::net::windows::named_pipe::NamedPipeClient>;
+#[cfg(windows)]
+type Writer = tokio::io::WriteHalf<tokio::net::windows::named_pipe::NamedPipeClient>;
 
 pub const PROTOCOL: u64 = 1;
 /// Largest accepted line (rendered PNGs travel base64-encoded).
@@ -39,13 +46,99 @@ impl std::fmt::Display for CallError {
 pub type Reply = Result<Value, CallError>;
 
 /// Effective uid of this process.
+#[cfg(unix)]
 pub fn current_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
 }
 
+/// Connects to the core and checks that it runs as this user: the token goes only to a server run
+/// by this user, since another user may have bound the address first.
+#[cfg(unix)]
+async fn open(socket: &Path) -> Result<(Reader, Writer), CallError> {
+    let stream = tokio::net::UnixStream::connect(socket)
+        .await
+        .map_err(|e| CallError::Transport(format!("cannot connect to {}: {e}", socket.display())))?;
+    let peer = stream
+        .peer_cred()
+        .map_err(|e| CallError::Transport(format!("cannot identify the server on {}: {e}", socket.display())))?;
+    if peer.uid() != current_uid() {
+        return Err(CallError::Transport(format!(
+            "refusing {}: the server belongs to another user (uid {})",
+            socket.display(),
+            peer.uid()
+        )));
+    }
+    Ok(stream.into_split())
+}
+
+#[cfg(windows)]
+async fn open(socket: &Path) -> Result<(Reader, Writer), CallError> {
+    use std::os::windows::io::AsRawHandle;
+    use tokio::net::windows::named_pipe::ClientOptions;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    // The core makes its next pipe instance right after a client connects; wait briefly for it.
+    let mut attempts = 0;
+    let pipe = loop {
+        match ClientOptions::new().open(socket) {
+            Ok(pipe) => break pipe,
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempts < 100 => {
+                attempts += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            Err(e) => return Err(CallError::Transport(format!("cannot connect to {}: {e}", socket.display()))),
+        }
+    };
+    let mut pid = 0u32;
+    // SAFETY: the handle belongs to `pipe`, which is alive; `pid` is a valid out-pointer.
+    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) } == 0 {
+        return Err(CallError::Transport(format!(
+            "cannot identify the server on {}: {}",
+            socket.display(),
+            std::io::Error::last_os_error()
+        )));
+    }
+    if !crate::win::process_is_current_user(pid) {
+        return Err(CallError::Transport(format!(
+            "refusing {}: the server belongs to another user (process {pid})",
+            socket.display()
+        )));
+    }
+    Ok(tokio::io::split(pipe))
+}
+
+/// Reads the token from `path`, which must be a regular file (no link or junction) that only this
+/// user can access, as AISlicer creates it.
+#[cfg(windows)]
+pub fn read_token(path: &Path) -> Result<String, CallError> {
+    use std::io::Read;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Security::Authorization::SE_FILE_OBJECT;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, READ_CONTROL};
+    let err = |what: String| CallError::Transport(format!("token file {}: {what}", path.display()));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .access_mode(windows_sys::Win32::Foundation::GENERIC_READ | READ_CONTROL)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|e| err(format!("cannot read it: {e}")))?;
+    let meta = file.metadata().map_err(|e| err(format!("cannot read it: {e}")))?;
+    if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !meta.is_file() {
+        return Err(err("refusing it: it must be a file, not a link or junction".into()));
+    }
+    if let Some(problem) = crate::win::owner_only_problem(file.as_raw_handle(), SE_FILE_OBJECT) {
+        return Err(err(format!("refusing it: {problem}; it must be a file that only this user can access")));
+    }
+    let mut token = String::new();
+    file.take(1024).read_to_string(&mut token).map_err(|e| err(format!("cannot read it: {e}")))?;
+    Ok(token.trim().to_owned())
+}
+
 /// Reads the token from `path`, which must be a regular file (no symlink) owned by this user and
 /// closed to group and others, as AISlicer creates it.
+#[cfg(unix)]
 pub fn read_token(path: &Path) -> Result<String, CallError> {
     use std::io::Read;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -72,7 +165,7 @@ pub enum Incoming {
 }
 
 pub struct Core {
-    writer: Mutex<OwnedWriteHalf>,
+    writer: Mutex<Writer>,
     pending: StdMutex<HashMap<u64, oneshot::Sender<Reply>>>,
     next_id: AtomicU64,
     alive: AtomicBool,
@@ -86,21 +179,7 @@ impl Core {
         token: &str,
         incoming: mpsc::UnboundedSender<Incoming>,
     ) -> Result<Arc<Core>, CallError> {
-        let stream = UnixStream::connect(socket)
-            .await
-            .map_err(|e| CallError::Transport(format!("cannot connect to {}: {e}", socket.display())))?;
-        // The token goes only to a server run by this user: another user may have bound the path first.
-        let peer = stream
-            .peer_cred()
-            .map_err(|e| CallError::Transport(format!("cannot identify the server on {}: {e}", socket.display())))?;
-        if peer.uid() != current_uid() {
-            return Err(CallError::Transport(format!(
-                "refusing {}: the server belongs to another user (uid {})",
-                socket.display(),
-                peer.uid()
-            )));
-        }
-        let (read, write) = stream.into_split();
+        let (read, write) = open(socket).await?;
         let core = Arc::new(Core {
             writer: Mutex::new(write),
             pending: StdMutex::new(HashMap::new()),
@@ -173,7 +252,7 @@ impl Core {
 
 async fn read_loop(
     core: Arc<Core>,
-    mut reader: BufReader<OwnedReadHalf>,
+    mut reader: BufReader<Reader>,
     incoming: mpsc::UnboundedSender<Incoming>,
 ) {
     let mut line = Vec::with_capacity(64 * 1024);

@@ -4,9 +4,12 @@
 
 mod adapter;
 mod core;
+#[cfg(windows)]
+mod win;
 
 use std::process::ExitCode;
 
+#[cfg(unix)]
 const USAGE: &str = "\
 aislicer-mcp: MCP (stdio) adapter for AISlicer
 
@@ -16,6 +19,17 @@ Speaks MCP on stdin/stdout and forwards tool calls to AISlicer over a Unix socke
 Environment:
   AISLICER_SOCKET      core socket (default $XDG_RUNTIME_DIR/aislicer/rpc.sock)
   AISLICER_TOKEN_FILE  auth token file (default ~/.config/AISlicer/aislicer/mcp_token)
+";
+
+#[cfg(windows)]
+const USAGE: &str = r"aislicer-mcp: MCP (stdio) adapter for AISlicer
+
+Usage: aislicer-mcp [--version | --help]
+
+Speaks MCP on stdin/stdout and forwards tool calls to AISlicer over a named pipe.
+Environment:
+  AISLICER_SOCKET      core pipe (default \\.\pipe\aislicer-<your user SID>)
+  AISLICER_TOKEN_FILE  auth token file (default %APPDATA%\AISlicer\aislicer\mcp_token)
 ";
 
 fn main() -> ExitCode {

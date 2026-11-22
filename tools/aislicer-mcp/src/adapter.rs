@@ -40,7 +40,26 @@ pub struct Config {
 }
 
 impl Config {
+    /// `AISLICER_SOCKET` / `AISLICER_TOKEN_FILE`, else the defaults from 08-core-protocol.md: the
+    /// per-user pipe and `%APPDATA%\AISlicer` on Windows.
+    #[cfg(windows)]
+    pub fn from_env() -> Result<Config, String> {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let socket = match var("AISLICER_SOCKET") {
+            Some(s) => s,
+            None => {
+                let sid = crate::win::current_user_sid().ok_or("cannot read this user's SID; set AISLICER_SOCKET")?;
+                PathBuf::from(format!(r"\\.\pipe\aislicer-{sid}"))
+            }
+        };
+        let token_file = var("AISLICER_TOKEN_FILE")
+            .or_else(|| var("APPDATA").map(|d| d.join(r"AISlicer\aislicer\mcp_token")))
+            .ok_or("set AISLICER_TOKEN_FILE or APPDATA")?;
+        Ok(Config { socket, token_file })
+    }
+
     /// `AISLICER_SOCKET` / `AISLICER_TOKEN_FILE`, else the XDG defaults from 08-core-protocol.md.
+    #[cfg(unix)]
     pub fn from_env() -> Result<Config, String> {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let socket = var("AISLICER_SOCKET")

@@ -6,9 +6,20 @@ it.
 
 ## Transport
 
-- Unix domain stream socket. Path: `$AISLICER_SOCKET`, else `$XDG_RUNTIME_DIR/aislicer/rpc.sock`.
-  The core creates the directory with mode 0700 and the socket with mode 0600 and checks the peer
-  UID with `SO_PEERCRED`.
+- Linux and macOS: Unix domain stream socket. Path: `$AISLICER_SOCKET`, else
+  `$XDG_RUNTIME_DIR/aislicer/rpc.sock`. The core creates the directory with mode 0700 and the
+  socket with mode 0600 and checks the peer UID with `SO_PEERCRED` (`getpeereid` on macOS).
+- Windows: named pipe in byte mode. Name: `$AISLICER_SOCKET`, else `\\.\pipe\aislicer-<SID>` with
+  the user's SID as text (pipe names are one namespace for every session on the machine). The
+  core creates the first instance with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so it refuses to start
+  when any process already holds the name, and every instance with `PIPE_REJECT_REMOTE_CLIENTS`
+  and a DACL that grants the user, and nobody else, access. It keeps one instance listening at all
+  times (the next one is created before a connected one is served), so the name never lapses
+  while it runs. Each client is checked like a peer UID: `GetNamedPipeClientProcessId`, then the
+  user SID of that process's token must equal the core's own; a client it cannot identify counts
+  as another user and is disconnected.
+- The adapter checks the other direction before it sends the token: the peer UID on Unix, the
+  user SID of the `GetNamedPipeServerProcessId` process on Windows.
 - Messages are JSON-RPC 2.0 objects, UTF-8, one per line (`\n`-terminated, no embedded newlines).
   Maximum line length 64 MiB (rendered images).
 - Requests from both sides carry an `id`; ids are unique per direction. Notifications have no `id`.
@@ -27,7 +38,11 @@ The first message on a connection must be `rpc.hello`; anything else closes the 
 ```
 
 Token file: `$AISLICER_TOKEN_FILE`, else `$XDG_CONFIG_HOME/AISlicer/aislicer/mcp_token`
-(`~/.config/AISlicer/aislicer/mcp_token`). Wrong token: error `-32001`, connection closed.
+(`~/.config/AISlicer/aislicer/mcp_token`); on Windows `%APPDATA%\AISlicer\aislicer\mcp_token`.
+The core writes it under its data directory: mode 0600 in a 0700 folder on Unix; on Windows file
+and folder carry a protected DACL that names the user only. Both sides refuse a token file that
+another account can reach (Unix: owner UID and mode; Windows: owner SID, and any allow entry for
+another SID) and one reached through a symlink, junction or other reparse point. Wrong token: error `-32001`, connection closed.
 Unsupported protocol: error `-32002` with `data.supported: [1]`.
 
 ## Discovery

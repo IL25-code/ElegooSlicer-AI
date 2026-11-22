@@ -1,7 +1,8 @@
 # aislicer-mcp
 
 Stdio MCP server for AISlicer. It owns no slicer logic: it lists the tools the running AISlicer core
-describes, forwards calls, cancellations and progress over a Unix socket, and returns results
+describes, forwards calls, cancellations and progress over a Unix socket (a named pipe on Windows),
+and returns results
 (including rendered PNGs) to the MCP client. Wire contract: `docs/plan/08-core-protocol.md`.
 
 Built on the official Rust MCP SDK (`rmcp`). Release binary: about 1.9 MB, about 3.5 MB peak memory,
@@ -24,11 +25,34 @@ claude mcp add aislicer -- /path/to/aislicer-mcp
 Start AISlicer with MCP enabled (`AISLICER_MCP=1`). If the agent starts first, only
 `aislicer_status` is listed; calling it connects and refreshes the tool list.
 
+## Use with Claude Desktop on Windows
+
+Add the adapter to `%APPDATA%\Claude\claude_desktop_config.json` and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "aislicer": {
+      "command": "C:\\dev\\AISlicer\\tools\\aislicer-mcp\\target\\release\\aislicer-mcp.exe"
+    }
+  }
+}
+```
+
+Start AISlicer with MCP enabled, for example from PowerShell:
+
+```powershell
+$env:AISLICER_MCP = "1"; & "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"
+```
+
+The defaults below find the pipe and the token of the same Windows user, so no `env` block is
+needed; the adapter refuses a pipe served by a process of another user.
+
 ## Configuration
 
-| Variable | Default |
-|---|---|
-| `AISLICER_SOCKET` | `$XDG_RUNTIME_DIR/aislicer/rpc.sock` |
-| `AISLICER_TOKEN_FILE` | `$XDG_CONFIG_HOME/AISlicer/aislicer/mcp_token`, else `~/.config/AISlicer/aislicer/mcp_token` |
+| Variable | Default on Linux and macOS | Default on Windows |
+|---|---|---|
+| `AISLICER_SOCKET` | `$XDG_RUNTIME_DIR/aislicer/rpc.sock` | `\\.\pipe\aislicer-<user SID>` |
+| `AISLICER_TOKEN_FILE` | `$XDG_CONFIG_HOME/AISlicer/aislicer/mcp_token`, else `~/.config/AISlicer/aislicer/mcp_token` | `%APPDATA%\AISlicer\aislicer\mcp_token` |
 
 Core tool names use dots (`model.import`); MCP names use underscores (`model_import`).

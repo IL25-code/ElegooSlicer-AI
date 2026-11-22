@@ -10,6 +10,7 @@ dependencies = [
  "rmcp",
  "serde_json",
  "tokio",
+ "windows-sys",
 ]
 
 [[package]]

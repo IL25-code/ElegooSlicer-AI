@@ -86,6 +86,11 @@ ctest --test-dir C:\dev\AISlicer\build\tests -C Release -L AISlicer --output-on-
 With the Visual Studio generator `-j 4` sets `CL_MPCount=4` and MSBuild builds one project at a
 time, so at most four compilers run; that stays under 8 GB.
 
+The path-policy test "Short 8.3 names of closed folders are refused" needs short names on the
+volume that holds `%TEMP%`. Where that volume has them turned off (C: on this PC) it is skipped
+with a message; to run it, point `TMP` and `TEMP` at a folder on a volume that has them (D: here)
+before `ctest`.
+
 | Step | Measured |
 |---|---|
 | `-d` dependencies | 36 min 28 s |

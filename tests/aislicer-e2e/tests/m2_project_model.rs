@@ -275,7 +275,7 @@ fn m2_project_model() {
     // --- Project ---
     assert_eq!(mcp.err("project_save", json!({"path": "~/proj/p.stl"})), "INVALID_ARGUMENT");
     let saved = mcp.ok("project_save", json!({"path": "~/proj/p.3mf"})).body;
-    assert!(saved["path"].as_str().unwrap().ends_with("proj/p.3mf"), "{saved}");
+    assert!(std::path::Path::new(saved["path"].as_str().unwrap()).ends_with("proj/p.3mf"), "{saved}");
     let project = mcp.ok("project_state", json!({"include": "objects"})).body["project"].clone();
     assert!(project["path"].as_str().unwrap().ends_with("p.3mf"), "{project}");
     assert_eq!(project["dirty"], false);

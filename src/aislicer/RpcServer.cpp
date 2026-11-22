@@ -14,13 +14,12 @@
 #include <string>
 #include <utility>
 
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
 
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/buffers_iterator.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -28,6 +27,19 @@
 #include <boost/asio/thread_pool.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/system/error_code.hpp>
+
+#ifdef _WIN32
+#include "WinSecurity.hpp"
+
+#include <boost/asio/windows/overlapped_ptr.hpp>
+#include <boost/asio/windows/stream_handle.hpp>
+#include <boost/nowide/convert.hpp>
+
+#include <windows.h>
+
+#include <cstring>
+#else
+#include <boost/asio/local/stream_protocol.hpp>
 
 #include <sys/socket.h>
 #if defined(__linux__)
@@ -38,10 +50,12 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include <atomic>
 #include <cerrno>
-#include <chrono>
 #include <cstring>
+#endif
+
+#include <atomic>
+#include <chrono>
 #include <deque>
 #include <map>
 #include <set>
@@ -51,8 +65,13 @@ namespace Slic3r::AISlicer {
 
 namespace {
 
-using stream = boost::asio::local::stream_protocol;
 using boost::system::error_code;
+#ifdef _WIN32
+using Connection = boost::asio::windows::stream_handle; // a connected instance of the named pipe
+#else
+using stream     = boost::asio::local::stream_protocol;
+using Connection = stream::socket;
+#endif
 
 // Largest accepted line; rendered PNGs travel base64-encoded in replies, requests are small.
 constexpr std::size_t MAX_LINE = 64 * 1024 * 1024;
@@ -105,6 +124,14 @@ bool nesting_exceeds(const std::string& text, int limit)
 // JSON-RPC ids are strings, integers or null; anything else is refused before it is copied around.
 bool valid_id(const json& id) { return id.is_null() || id.is_string() || id.is_number_integer(); }
 
+#ifdef _WIN32
+// The pipe's DACL already keeps other accounts out; this is the peer-UID check of the Unix socket.
+bool peer_is_same_user(HANDLE pipe)
+{
+    ULONG pid = 0;
+    return ::GetNamedPipeClientProcessId(pipe, &pid) && win::process_is_current_user(pid);
+}
+#else
 bool peer_is_same_user(int fd)
 {
 #if defined(__linux__)
@@ -117,6 +144,7 @@ bool peer_is_same_user(int fd)
     return ::getpeereid(fd, &uid, &gid) == 0 && uid == ::getuid();
 #endif
 }
+#endif
 
 } // namespace
 
@@ -130,24 +158,37 @@ struct RpcServer::Impl
     Options                                                                  opt;
     boost::asio::io_context                                                  io;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard{io.get_executor()};
+#ifdef _WIN32
+    std::wstring                                                             pipe_name;
+    std::unique_ptr<Connection>                                              listening; // the instance waiting for a client
+#else
     stream::acceptor                                                         acceptor{io};
+#endif
     boost::asio::steady_timer                                                accept_retry{io};
     std::unique_ptr<boost::asio::thread_pool>                                pool;
     std::thread                                                              io_thread;
     std::set<std::shared_ptr<RpcSession>>                                       sessions; // I/O thread only
     std::atomic<bool>                                                        running{false};
 
-    void prepare_socket_path();
+    void listen();         // throws when the address is taken or cannot be secured
+    void close_listener(); // I/O thread
+    void remove_address();
     void accept();
+    void serve(Connection conn, bool same_user);
+#ifdef _WIN32
+    HANDLE create_instance(bool first);
+#else
+    void prepare_socket_path();
+#endif
 };
 
 // One connection. Every member is touched on the I/O thread only.
 struct RpcSession : std::enable_shared_from_this<RpcSession>
 {
-    RpcSession(RpcServer::Impl& s, stream::socket sock) : srv(s), socket(std::move(sock)), hello_timer(s.io) {}
+    RpcSession(RpcServer::Impl& s, Connection sock) : srv(s), socket(std::move(sock)), hello_timer(s.io) {}
 
     RpcServer::Impl&                                          srv;
-    stream::socket                                            socket;
+    Connection                                                socket;
     boost::asio::steady_timer                                 hello_timer;
     boost::asio::streambuf                                    buf{MAX_LINE};
     std::deque<std::string>                                   out;
@@ -357,6 +398,101 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
     }
 };
 
+void RpcServer::Impl::serve(Connection conn, bool same_user)
+{
+    error_code ignore;
+    if (!same_user) {
+        BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection from another user";
+        conn.close(ignore);
+    } else if (sessions.size() >= opt.max_sessions) {
+        BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection, " << opt.max_sessions << " are already open";
+        conn.close(ignore);
+    } else {
+        auto s = std::make_shared<RpcSession>(*this, std::move(conn));
+        sessions.insert(s);
+        s->start();
+    }
+}
+
+#ifdef _WIN32
+
+HANDLE RpcServer::Impl::create_instance(bool first)
+{
+    // The first instance fixes who may add more (its DACL: this user only) and fails if the name is
+    // taken, so nobody else can serve under it while this server runs.
+    win::OwnerOnly security;
+    return ::CreateNamedPipeW(pipe_name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
+                              PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES,
+                              64 * 1024, 64 * 1024, 0, security.get());
+}
+
+void RpcServer::Impl::listen()
+{
+    const std::string& name   = opt.socket_path;
+    const std::string  prefix = R"(\\.\pipe\)";
+    if (name.size() <= prefix.size() || name.size() > 256 || _strnicmp(name.c_str(), prefix.c_str(), prefix.size()) != 0)
+        throw std::runtime_error("Invalid MCP pipe name \"" + name + "\": it must start with " + prefix);
+    pipe_name      = boost::nowide::widen(name);
+    const HANDLE h = create_instance(true);
+    if (h == INVALID_HANDLE_VALUE) {
+        const DWORD err = ::GetLastError();
+        if (err == ERROR_ACCESS_DENIED || err == ERROR_PIPE_BUSY)
+            throw std::runtime_error("Another AISlicer instance or another program is already serving " + name);
+        throw std::runtime_error("Cannot create the pipe " + name + ": error " + std::to_string(err));
+    }
+    listening = std::make_unique<Connection>(io, h);
+}
+
+void RpcServer::Impl::close_listener()
+{
+    error_code ec;
+    if (listening)
+        listening->close(ec);
+}
+
+void RpcServer::Impl::remove_address() {} // a pipe disappears with its last handle
+
+void RpcServer::Impl::accept()
+{
+    if (!listening) {
+        const HANDLE h = create_instance(false);
+        if (h == INVALID_HANDLE_VALUE) {
+            // For example out of handles: retrying at once would spin the I/O thread.
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: cannot create a pipe instance: error " << ::GetLastError();
+            accept_retry.expires_after(std::chrono::milliseconds(200));
+            accept_retry.async_wait([this](const error_code& wait_ec) {
+                if (!wait_ec && running.load())
+                    accept();
+            });
+            return;
+        }
+        listening = std::make_unique<Connection>(io, h);
+    }
+    boost::asio::windows::overlapped_ptr op(io, [this](const error_code& ec, std::size_t) {
+        std::unique_ptr<Connection> conn = std::move(listening);
+        if (!running.load() || ec == boost::asio::error::operation_aborted)
+            return;
+        // A new instance waits before this one is served or closed, so the name never lapses.
+        accept();
+        if (ec) {
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: accept failed: " << ec.message();
+            return;
+        }
+        const bool same_user = peer_is_same_user(conn->native_handle());
+        serve(std::move(*conn), same_user);
+    });
+    const BOOL  ok  = ::ConnectNamedPipe(listening->native_handle(), op.get());
+    const DWORD err = ::GetLastError();
+    if (!ok && err == ERROR_PIPE_CONNECTED)
+        op.complete(error_code(), 0); // the client connected between create and connect
+    else if (!ok && err != ERROR_IO_PENDING)
+        op.complete(error_code(static_cast<int>(err), boost::asio::error::get_system_category()), 0);
+    else
+        op.release();
+}
+
+#else
+
 void RpcServer::Impl::prepare_socket_path()
 {
     const std::string& path = opt.socket_path;
@@ -389,6 +525,28 @@ void RpcServer::Impl::prepare_socket_path()
     ::unlink(path.c_str()); // stale: left behind by a crashed instance
 }
 
+void RpcServer::Impl::listen()
+{
+    prepare_socket_path();
+    const stream::endpoint ep(opt.socket_path);
+    acceptor.open(ep.protocol());
+    acceptor.bind(ep);
+    acceptor.listen();
+    if (::chmod(opt.socket_path.c_str(), 0600) != 0) {
+        acceptor.close();
+        ::unlink(opt.socket_path.c_str());
+        throw std::runtime_error("Cannot restrict " + opt.socket_path + ": " + std::strerror(errno));
+    }
+}
+
+void RpcServer::Impl::close_listener()
+{
+    error_code ec;
+    acceptor.close(ec);
+}
+
+void RpcServer::Impl::remove_address() { ::unlink(opt.socket_path.c_str()); }
+
 void RpcServer::Impl::accept()
 {
     acceptor.async_accept([this](const error_code& ec, stream::socket sock) {
@@ -404,21 +562,13 @@ void RpcServer::Impl::accept()
             });
             return;
         }
-        error_code ignore;
-        if (!peer_is_same_user(sock.native_handle())) {
-            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection from another user";
-            sock.close(ignore);
-        } else if (sessions.size() >= opt.max_sessions) {
-            BOOST_LOG_TRIVIAL(warning) << "AISlicer MCP: refused a connection, " << opt.max_sessions << " are already open";
-            sock.close(ignore);
-        } else {
-            auto s = std::make_shared<RpcSession>(*this, std::move(sock));
-            sessions.insert(s);
-            s->start();
-        }
+        const bool same_user = peer_is_same_user(sock.native_handle());
+        serve(std::move(sock), same_user);
         accept();
     });
 }
+
+#endif
 
 RpcServer::RpcServer(const Registry& registry, Options options) : m(std::make_unique<Impl>(registry, std::move(options))) {}
 
@@ -428,19 +578,10 @@ void RpcServer::start()
 {
     if (m->running.load())
         return;
-    m->prepare_socket_path();
-    const stream::endpoint ep(m->opt.socket_path);
-    m->acceptor.open(ep.protocol());
-    m->acceptor.bind(ep);
-    m->acceptor.listen();
-    if (::chmod(m->opt.socket_path.c_str(), 0600) != 0) {
-        m->acceptor.close();
-        ::unlink(m->opt.socket_path.c_str());
-        throw std::runtime_error("Cannot restrict " + m->opt.socket_path + ": " + std::strerror(errno));
-    }
+    m->listen();
     m->pool = std::make_unique<boost::asio::thread_pool>(m->opt.workers);
-    m->accept();
     m->running.store(true);
+    m->accept();
     m->io_thread = std::thread([impl = m.get()] {
         // Handlers do not throw; this is the last line of defence, since an escaping exception
         // would terminate AISlicer.
@@ -460,8 +601,7 @@ void RpcServer::stop()
     if (!m || !m->running.exchange(false))
         return;
     boost::asio::post(m->io, [impl = m.get()] {
-        error_code ec;
-        impl->acceptor.close(ec);
+        impl->close_listener();
         impl->accept_retry.cancel();
         auto open = impl->sessions; // close() erases from the set
         for (const auto& s : open)
@@ -474,7 +614,7 @@ void RpcServer::stop()
     m->io.stop();
     if (m->io_thread.joinable())
         m->io_thread.join();
-    ::unlink(m->opt.socket_path.c_str());
+    m->remove_address();
 }
 
 void RpcServer::notify_all(const std::string& method, const json& params)
@@ -490,7 +630,7 @@ void RpcServer::notify_all(const std::string& method, const json& params)
 
 } // namespace Slic3r::AISlicer
 
-#else // no Unix sockets
+#else // no supported transport
 
 namespace Slic3r::AISlicer {
 
@@ -499,7 +639,7 @@ struct RpcServer::Impl
 
 RpcServer::RpcServer(const Registry&, Options) {}
 RpcServer::~RpcServer() = default;
-void RpcServer::start() { throw std::runtime_error("The AISlicer MCP core is available on Linux and macOS only"); }
+void RpcServer::start() { throw std::runtime_error("The AISlicer MCP core is available on Linux, macOS and Windows only"); }
 void RpcServer::stop() {}
 void RpcServer::notify_all(const std::string&, const json&) {}
 

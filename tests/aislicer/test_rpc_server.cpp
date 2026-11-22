@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The RPC server and token file against a real Unix socket (docs/plan/08-core-protocol.md).
+// The RPC server and token file against a real Unix socket, or a named pipe on Windows
+// (docs/plan/08-core-protocol.md).
 #include <Registry.hpp>
 #include <RpcServer.hpp>
 #include <Token.hpp>
@@ -8,11 +9,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
 
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/streambuf.hpp>
 #include <boost/asio/write.hpp>
@@ -21,7 +21,22 @@
 #include <boost/filesystem/path.hpp>
 #include <boost/system/error_code.hpp>
 
+#ifdef _WIN32
+#include <WinSecurity.hpp>
+
+#include <boost/asio/windows/stream_handle.hpp>
+#include <boost/nowide/convert.hpp>
+
+#include <sddl.h>
+#include <windows.h>
+
+#include <cstdlib>
+#include <stdexcept>
+#else
+#include <boost/asio/local/stream_protocol.hpp>
+
 #include <sys/stat.h>
+#endif
 
 #include <chrono>
 #include <fstream>
@@ -31,8 +46,13 @@
 
 using namespace Slic3r::AISlicer;
 using json   = nlohmann::json;
-using stream = boost::asio::local::stream_protocol;
 namespace fs = boost::filesystem;
+#ifdef _WIN32
+using Connection = boost::asio::windows::stream_handle;
+#else
+using stream     = boost::asio::local::stream_protocol;
+using Connection = stream::socket;
+#endif
 
 namespace {
 
@@ -91,13 +111,76 @@ Registry test_registry()
     return r;
 }
 
+#ifdef _WIN32
+// A pipe name unique to `dir`, whose folder name is random.
+std::string test_address(const TempDir& dir) { return R"(\\.\pipe\)" + dir.path.filename().string(); }
+
+// Opens a client end of the pipe. The server makes its next instance only after the previous
+// client connected, so a busy pipe is waited for.
+HANDLE open_pipe(const std::string& name, DWORD access = GENERIC_READ | GENERIC_WRITE)
+{
+    const std::wstring w = boost::nowide::widen(name);
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        const HANDLE h = ::CreateFileW(w.c_str(), access, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            return h;
+        if (::GetLastError() != ERROR_PIPE_BUSY)
+            break;
+        ::WaitNamedPipeW(w.c_str(), 200);
+    }
+    throw std::runtime_error("Cannot open the pipe " + name);
+}
+
+// A file or folder created with the access list in `sddl`.
+void create_with_sddl(const fs::path& p, const std::wstring& sddl, bool folder)
+{
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    REQUIRE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr));
+    SECURITY_ATTRIBUTES sa{sizeof sa, sd, FALSE};
+    if (folder) {
+        REQUIRE(::CreateDirectoryW(p.wstring().c_str(), &sa));
+    } else {
+        const HANDLE h = ::CreateFileW(p.wstring().c_str(), GENERIC_WRITE, 0, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        REQUIRE(h != INVALID_HANDLE_VALUE);
+        DWORD written = 0;
+        ::WriteFile(h, TOKEN.data(), static_cast<DWORD>(TOKEN.size()), &written, nullptr);
+        ::CloseHandle(h);
+    }
+    ::LocalFree(sd);
+}
+
+// A junction (a reparse point any user may create, unlike a symlink) from `link` to `target`.
+bool make_junction(const fs::path& link, const fs::path& target)
+{
+    return std::system(("mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul").c_str()) == 0;
+}
+
+// The access list of an object the server or the token code created.
+std::string problem_of(const fs::path& p, bool folder)
+{
+    const HANDLE h = ::CreateFileW(p.wstring().c_str(), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                   folder ? FILE_FLAG_BACKUP_SEMANTICS : 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return "cannot open";
+    std::string problem = win::owner_only_problem(h, SE_FILE_OBJECT);
+    ::CloseHandle(h);
+    return problem;
+}
+#else
+std::string test_address(const TempDir& dir) { return (dir.path / "rpc.sock").string(); }
+#endif
+
 struct Client
 {
     boost::asio::io_context io;
-    stream::socket          socket{io};
+    Connection              socket{io};
     boost::asio::streambuf  buf;
 
+#ifdef _WIN32
+    explicit Client(const std::string& path) { socket.assign(open_pipe(path)); }
+#else
     explicit Client(const std::string& path) { socket.connect(stream::endpoint(path)); }
+#endif
 
     void send(const json& msg) { send_raw(msg.dump()); }
     void send_raw(const std::string& text)
@@ -127,14 +210,14 @@ struct Client
         char                      c;
         boost::system::error_code ec;
         socket.read_some(boost::asio::buffer(&c, 1), ec);
-        return ec == boost::asio::error::eof || ec == boost::asio::error::connection_reset;
+        return ec == boost::asio::error::eof || ec == boost::asio::error::connection_reset || ec == boost::asio::error::broken_pipe;
     }
 };
 
 struct Fixture
 {
     TempDir     dir;
-    std::string socket_path = (dir.path / "rpc.sock").string();
+    std::string socket_path = test_address(dir);
     Registry    registry    = test_registry();
     RpcServer   server{registry, RpcServer::Options{socket_path, TOKEN, "AISlicer", "test", 2}};
 
@@ -231,6 +314,60 @@ TEST_CASE("Progress notifications arrive before the call's result", "[AISlicer]"
     CHECK(c.receive()["id"] == 4);
 }
 
+#ifdef _WIN32
+
+TEST_CASE("The pipe is open to its owner only", "[AISlicer]")
+{
+    Fixture      f;
+    const HANDLE h = open_pipe(f.socket_path, READ_CONTROL);
+    CHECK(win::owner_only_problem(h, SE_KERNEL_OBJECT).empty());
+    ::CloseHandle(h);
+}
+
+TEST_CASE("A pipe name another program already serves is refused", "[AISlicer]")
+{
+    TempDir           dir;
+    const std::string name = test_address(dir);
+    // Created first and open to everyone, as a program squatting on the name would.
+    const HANDLE squatter = ::CreateNamedPipeW(boost::nowide::widen(name).c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE,
+                                               PIPE_UNLIMITED_INSTANCES, 0, 0, 0, nullptr);
+    REQUIRE(squatter != INVALID_HANDLE_VALUE);
+    Registry  registry = test_registry();
+    RpcServer server(registry, {name, TOKEN, "AISlicer", "test", 1});
+    CHECK_THROWS(server.start());
+    ::CloseHandle(squatter);
+    CHECK_NOTHROW(server.start());
+}
+
+TEST_CASE("A second server refuses a pipe name a running one serves", "[AISlicer]")
+{
+    TempDir           dir;
+    const std::string name     = test_address(dir);
+    Registry          registry = test_registry();
+    RpcServer         first(registry, {name, TOKEN, "AISlicer", "test", 1});
+    REQUIRE_NOTHROW(first.start());
+    RpcServer second(registry, {name, TOKEN, "AISlicer", "test", 1});
+    CHECK_THROWS(second.start());
+    Client c(name); // the refused start left the running server alone
+    CHECK(c.hello()["result"]["protocol"] == PROTOCOL_VERSION);
+}
+
+TEST_CASE("A pipe name outside the pipe namespace is refused", "[AISlicer]")
+{
+    Registry  registry = test_registry();
+    RpcServer server(registry, {R"(C:\aislicer\rpc.sock)", TOKEN, "AISlicer", "test", 1});
+    CHECK_THROWS(server.start());
+}
+
+TEST_CASE("Only processes of the current user pass the peer check", "[AISlicer]")
+{
+    CHECK(win::process_is_current_user(::GetCurrentProcessId()));
+    CHECK_FALSE(win::process_is_current_user(4)); // the System process
+    CHECK_FALSE(win::process_is_current_user(0)); // the idle process, no token
+}
+
+#else
+
 TEST_CASE("The socket is accessible to its owner only", "[AISlicer]")
 {
     Fixture     f;
@@ -255,6 +392,8 @@ TEST_CASE("A second server refuses a live socket and replaces a stale one", "[AI
     CHECK_THROWS(second.start());
     CHECK(fs::exists(path)); // the refused start left the live socket alone
 }
+
+#endif
 
 TEST_CASE("A message with a non-string method is rejected and the connection stays usable", "[AISlicer]")
 {
@@ -293,7 +432,7 @@ TEST_CASE("A request id already running is refused", "[AISlicer]")
 TEST_CASE("A client that does not say hello in time is disconnected", "[AISlicer]")
 {
     TempDir            dir;
-    RpcServer::Options opt{(dir.path / "rpc.sock").string(), TOKEN, "AISlicer", "test", 1};
+    RpcServer::Options opt{test_address(dir), TOKEN, "AISlicer", "test", 1};
     opt.hello_timeout = std::chrono::milliseconds(100);
     Registry  registry = test_registry();
     RpcServer server(registry, opt);
@@ -305,7 +444,7 @@ TEST_CASE("A client that does not say hello in time is disconnected", "[AISlicer
 TEST_CASE("Connections beyond the session limit are refused", "[AISlicer]")
 {
     TempDir            dir;
-    RpcServer::Options opt{(dir.path / "rpc.sock").string(), TOKEN, "AISlicer", "test", 1};
+    RpcServer::Options opt{test_address(dir), TOKEN, "AISlicer", "test", 1};
     opt.max_sessions = 1;
     Registry  registry = test_registry();
     RpcServer server(registry, opt);
@@ -316,6 +455,54 @@ TEST_CASE("Connections beyond the session limit are refused", "[AISlicer]")
     CHECK(second.closed_by_server());
     CHECK(first.call(2, "test.echo", {{"text", "ok"}})["result"]["content"]["text"] == "ok");
 }
+
+#ifdef _WIN32
+
+TEST_CASE("A token folder others can write is refused", "[AISlicer]")
+{
+    TempDir            dir;
+    const fs::path     shared = dir.path / "shared";
+    const std::wstring me     = win::current_user_sid();
+    create_with_sddl(shared, L"D:P(A;OICI;GA;;;" + me + L")(A;OICI;GA;;;WD)", true);
+    CHECK_THROWS(load_or_create_token((shared / "mcp_token").string()));
+}
+
+TEST_CASE("The token file is created private and then reused", "[AISlicer]")
+{
+    TempDir           dir;
+    const fs::path    folder = dir.path / "aislicer";
+    const std::string file   = (folder / "mcp_token").string();
+    const std::string token  = load_or_create_token(file);
+    CHECK(token.size() == 64);
+    CHECK(problem_of(folder, true).empty());
+    CHECK(problem_of(file, false).empty());
+    CHECK(load_or_create_token(file) == token);
+}
+
+TEST_CASE("A token file that others can read is refused", "[AISlicer]")
+{
+    TempDir            dir;
+    const fs::path     folder = dir.path / "aislicer";
+    const std::wstring me     = win::current_user_sid();
+    create_with_sddl(folder, L"D:P(A;OICI;GA;;;" + me + L")", true);
+    create_with_sddl(folder / "own_token", L"D:P(A;;GA;;;" + me + L")", false);
+    CHECK(load_or_create_token((folder / "own_token").string()) == TOKEN); // the folder itself is fine
+    create_with_sddl(folder / "mcp_token", L"D:P(A;;GA;;;" + me + L")(A;;GR;;;WD)", false);
+    CHECK_THROWS(load_or_create_token((folder / "mcp_token").string()));
+}
+
+TEST_CASE("A token file or folder behind a junction is refused", "[AISlicer]")
+{
+    TempDir         dir;
+    const fs::path  real = dir.path / "real";
+    load_or_create_token((real / "mcp_token").string()); // a private folder with a valid token
+    REQUIRE(make_junction(dir.path / "aislicer", real));
+    CHECK_THROWS(load_or_create_token((dir.path / "aislicer" / "mcp_token").string()));
+    REQUIRE(make_junction(real / "linked_token", real));
+    CHECK_THROWS(load_or_create_token((real / "linked_token").string()));
+}
+
+#else
 
 TEST_CASE("A socket folder others can reach is refused", "[AISlicer]")
 {
@@ -357,6 +544,8 @@ TEST_CASE("A token file that others can read is refused", "[AISlicer]")
     ::chmod(file.c_str(), 0644);
     CHECK_THROWS(load_or_create_token(file));
 }
+
+#endif
 
 TEST_CASE("Tokens compare equal only when identical", "[AISlicer]")
 {

@@ -10,40 +10,90 @@
 #include <cstdlib>
 #include <string>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace fs = boost::filesystem;
 
 namespace Slic3r::AISlicer {
 
 namespace {
 
+#ifdef _WIN32
+// `p` without a \\?\ prefix, and with \\?\UNC\ turned back into \\, so every check sees one
+// spelling. Windows file systems compare names case-insensitively, so the checks use `fold`.
+fs::path plain(fs::path p)
+{
+    p.make_preferred();
+    const std::wstring s = p.wstring();
+    if (s.rfind(LR"(\\?\UNC\)", 0) == 0)
+        return fs::path(L"\\\\" + s.substr(8));
+    if (s.rfind(LR"(\\?\)", 0) == 0 && s.size() >= 6 && s[5] == L':')
+        return fs::path(s.substr(4));
+    return p;
+}
+
+fs::path fold(const fs::path& p)
+{
+    std::wstring s = p.wstring();
+    ::CharUpperBuffW(s.data(), static_cast<DWORD>(s.size()));
+    return fs::path(s);
+}
+#else
+fs::path plain(const fs::path& p) { return p; }
+const fs::path& fold(const fs::path& p) { return p; }
+#endif
+
 fs::path expand(const PathPolicy& policy, const std::string& path)
 {
+#ifdef _WIN32
+    const bool         tilde = path.rfind("~/", 0) == 0 || path.rfind("~\\", 0) == 0;
+    const fs::path     p     = plain(tilde ? policy.home / path.substr(2) : fs::path(path));
+    const std::wstring s     = p.wstring();
+    // \\server\share, \\.\device: nothing on another machine or behind a device name.
+    if (s.rfind(L"\\\\", 0) == 0)
+        throw ToolError("PERMISSION_DENIED", "The path \"" + path + "\" is a network or device path; use a path on a local drive");
+    // A colon past the drive letter names an alternate data stream.
+    if (s.find(L':', 2) != std::wstring::npos)
+        throw ToolError("INVALID_ARGUMENT", "The path \"" + path + "\" contains a colon after the drive letter");
+#else
     if (path.rfind("~/", 0) == 0)
         return policy.home / path.substr(2);
-    fs::path p(path);
+    const fs::path p(path);
+#endif
     if (!p.is_absolute())
         throw ToolError("INVALID_ARGUMENT", "The path \"" + path + "\" is not absolute; use an absolute path or one starting with ~/");
     return p;
 }
 
 // `resolved` has no symlinks or dot segments left.
-void require_allowed(const PathPolicy& policy, const fs::path& resolved, const std::string& original)
+void require_allowed(const PathPolicy& policy, const fs::path& resolved_path, const std::string& original)
 {
+    const fs::path            resolved = plain(resolved_path);
     boost::system::error_code ec;
-    fs::path home = fs::canonical(policy.home, ec);
+    fs::path home = plain(fs::canonical(policy.home, ec));
     if (ec)
-        home = policy.home.lexically_normal();
-    const fs::path rel = resolved.lexically_relative(home);
+        home = plain(policy.home.lexically_normal());
+    const fs::path rel = fold(resolved).lexically_relative(fold(home));
     bool allowed = !rel.empty() && rel != "." && *rel.begin() != "..";
     for (const fs::path& part : rel)
         if (allowed && part.string().front() == '.')
             allowed = false;
+#ifdef _WIN32
+    // AppData is where Windows programs keep what Unix programs keep in dot-directories.
+    if (allowed && *rel.begin() == "APPDATA")
+        allowed = false;
+    const std::string hidden = " without its hidden (dot) folders and AppData";
+#else
+    const std::string hidden = " without its hidden (dot) folders";
+#endif
     if (!allowed)
         throw ToolError("PERMISSION_DENIED", "The path \"" + original + "\" is outside the folders AISlicer lets an agent use: " +
-                                                 home.string() + " without its hidden (dot) folders");
+                                                 home.string() + hidden);
     if (!policy.data_dir.empty()) {
-        const fs::path data   = fs::weakly_canonical(policy.data_dir);
-        const fs::path inside = resolved.lexically_relative(data);
+        const fs::path data   = plain(fs::weakly_canonical(policy.data_dir));
+        const fs::path inside = fold(resolved).lexically_relative(fold(data));
         if (!inside.empty() && *inside.begin() != "..")
             throw ToolError("PERMISSION_DENIED", "The path \"" + original + "\" is inside AISlicer's data folder " +
                                                      data.string() + ", which an agent may not use");
@@ -55,6 +105,10 @@ void require_allowed(const PathPolicy& policy, const fs::path& resolved, const s
 PathPolicy default_path_policy(const std::string& data_dir)
 {
     const char* home = std::getenv("HOME");
+#ifdef _WIN32
+    if (home == nullptr)
+        home = std::getenv("USERPROFILE");
+#endif
     return PathPolicy{fs::path(home == nullptr ? "" : home), fs::path(data_dir)};
 }
 
@@ -70,7 +124,7 @@ fs::path check_read_path(const PathPolicy& policy, const std::string& path)
     require_allowed(policy, resolved, path);
     if (!fs::is_regular_file(resolved))
         throw ToolError("INVALID_ARGUMENT", "\"" + path + "\" is not a file");
-    return resolved;
+    return plain(resolved);
 }
 
 fs::path check_write_path(const PathPolicy& policy, const std::string& path, bool overwrite)
@@ -99,7 +153,7 @@ fs::path check_write_path(const PathPolicy& policy, const std::string& path, boo
         if (!overwrite)
             throw ToolError("PRECONDITION_FAILED", "\"" + path + "\" already exists; pass overwrite: true to replace it");
     }
-    return resolved;
+    return plain(resolved);
 }
 
 } // namespace Slic3r::AISlicer

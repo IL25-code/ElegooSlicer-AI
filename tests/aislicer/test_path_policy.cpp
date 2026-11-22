@@ -11,6 +11,11 @@
 #include <functional>
 #include <string>
 
+#ifdef _WIN32
+#include <cctype>
+#include <cstdlib>
+#endif
+
 namespace fs = boost::filesystem;
 using namespace Slic3r::AISlicer;
 
@@ -57,6 +62,94 @@ TEST_CASE("Read paths are allowed only under home outside dot-directories", "[AI
     CHECK(code_of([&] { check_read_path(h.policy, "~/models"); }) == "INVALID_ARGUMENT");
 }
 
+#ifdef _WIN32
+
+namespace {
+
+// A junction (a reparse point any user may create, unlike a symlink) from `link` to `target`.
+bool make_junction(const fs::path& link, const fs::path& target)
+{
+    return std::system(("mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul").c_str()) == 0;
+}
+
+std::string upper(std::string s)
+{
+    for (char& c : s)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("A junction is checked where it points", "[AISlicer][PathPolicy]")
+{
+    TempHome       h;
+    const fs::path outside = fs::temp_directory_path() / fs::unique_path("aislicer-out-%%%%%%");
+    fs::create_directories(outside);
+    TempHome::touch(outside / "x.stl");
+    REQUIRE(make_junction(h.dir / "models" / "cfg", h.dir / ".config"));
+    REQUIRE(make_junction(h.dir / "models" / "out", outside));
+    CHECK(code_of([&] { check_read_path(h.policy, "~/models/cfg/secret"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(h.policy, "~/models/cfg/new.gcode", false); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_read_path(h.policy, "~/models/out/x.stl"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(h.policy, "~/models/out/new.gcode", false); }) == "PERMISSION_DENIED");
+    fs::remove_all(outside);
+}
+
+TEST_CASE("Drive letters and names compare case-insensitively", "[AISlicer][PathPolicy]")
+{
+    TempHome       h;
+    const fs::path cube = fs::canonical(h.dir / "models/cube.stl");
+    // The result keeps the caller's spelling; it names the same file.
+    CHECK(fs::equivalent(check_read_path(h.policy, upper((h.dir / "models/cube.stl").string())), cube));
+    std::string lower_drive = (h.dir / "models/cube.stl").string();
+    lower_drive[0]          = static_cast<char>(std::tolower(static_cast<unsigned char>(lower_drive[0])));
+    CHECK(fs::equivalent(check_read_path(h.policy, lower_drive), cube));
+    CHECK(check_read_path(h.policy, R"(~\models\cube.stl)") == cube);
+    CHECK(code_of([&] { check_read_path(h.policy, "~/.CONFIG/secret"); }) == "PERMISSION_DENIED");
+}
+
+TEST_CASE("Extended-length paths are checked like plain ones", "[AISlicer][PathPolicy]")
+{
+    TempHome       h;
+    const fs::path cube = fs::canonical(h.dir / "models/cube.stl");
+    CHECK(check_read_path(h.policy, R"(\\?\)" + (h.dir / "models/cube.stl").string()) == cube);
+    CHECK(code_of([&] { check_read_path(h.policy, R"(\\?\)" + (h.dir / ".config/secret").string()); }) == "PERMISSION_DENIED");
+    CHECK(check_write_path(h.policy, R"(\\?\)" + (h.dir / "out/a.gcode").string(), false) == fs::canonical(h.dir) / "out" / "a.gcode");
+}
+
+TEST_CASE("Network, device and stream paths are refused", "[AISlicer][PathPolicy]")
+{
+    TempHome          h;
+    const std::string share = R"(\\localhost\C$\)" + (h.dir / "models/cube.stl").string().substr(3);
+    CHECK(code_of([&] { check_read_path(h.policy, share); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(h.policy, R"(\\server\share\x.gcode)", false); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_read_path(h.policy, R"(\\?\UNC\localhost\C$\x.stl)"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_read_path(h.policy, R"(//server/share/x.stl)"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_read_path(h.policy, R"(\\.\C:\x.stl)"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(h.policy, "~/models/cube.stl:hidden", true); }) == "INVALID_ARGUMENT");
+}
+
+TEST_CASE("Drive-relative and root-relative paths are not absolute", "[AISlicer][PathPolicy]")
+{
+    TempHome h;
+    CHECK(code_of([&] { check_read_path(h.policy, R"(C:models\cube.stl)"); }) == "INVALID_ARGUMENT");
+    CHECK(code_of([&] { check_read_path(h.policy, R"(\models\cube.stl)"); }) == "INVALID_ARGUMENT");
+}
+
+TEST_CASE("AppData under home is closed like a dot-directory", "[AISlicer][PathPolicy]")
+{
+    TempHome h;
+    fs::create_directories(h.dir / "AppData" / "Roaming");
+    TempHome::touch(h.dir / "AppData" / "Roaming" / "x.stl");
+    CHECK(code_of([&] { check_read_path(h.policy, "~/AppData/Roaming/x.stl"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_read_path(h.policy, "~/appdata/roaming/x.stl"); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(h.policy, "~/AppData/Local/new.gcode", false); }) == "PERMISSION_DENIED");
+    CHECK_FALSE(fs::exists(h.dir / "AppData" / "Local"));
+}
+
+#else
+
 TEST_CASE("A symlink is checked where it points", "[AISlicer][PathPolicy]")
 {
     TempHome h;
@@ -66,6 +159,8 @@ TEST_CASE("A symlink is checked where it points", "[AISlicer][PathPolicy]")
     CHECK(code_of([&] { check_write_path(h.policy, "~/models/cfg/new.gcode", false); }) == "PERMISSION_DENIED");
     CHECK(code_of([&] { check_write_path(h.policy, "~/models/link.stl", true); }) == "PERMISSION_DENIED");
 }
+
+#endif
 
 TEST_CASE("Write paths create folders and need overwrite for existing files", "[AISlicer][PathPolicy]")
 {
@@ -78,7 +173,7 @@ TEST_CASE("Write paths create folders and need overwrite for existing files", "[
     CHECK(code_of([&] { check_write_path(h.policy, "~/.local/x.gcode", false); }) == "PERMISSION_DENIED");
     CHECK_FALSE(fs::exists(h.dir / ".local"));
     CHECK(code_of([&] { check_write_path(h.policy, "~/models", true); }) == "INVALID_ARGUMENT");
-    CHECK(code_of([&] { check_write_path(h.policy, "/tmp/x.gcode", false); }) == "PERMISSION_DENIED");
+    CHECK(code_of([&] { check_write_path(h.policy, (fs::temp_directory_path() / "x.gcode").string(), false); }) == "PERMISSION_DENIED");
 }
 
 TEST_CASE("AISlicer's data folder is closed to agents even inside home", "[AISlicer][PathPolicy]")

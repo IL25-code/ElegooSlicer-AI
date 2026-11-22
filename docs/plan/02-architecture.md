@@ -245,12 +245,19 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
 ## 6. Security and auth
 
 - **Transport.** Unix socket at `$XDG_RUNTIME_DIR/aislicer/rpc.sock`, directory 0700, socket 0600,
-  peer UID checked with `SO_PEERCRED`. Optional TCP listener binds `127.0.0.1` only (never
+  peer UID checked with `SO_PEERCRED`. On Windows a named pipe, `\\.\pipe\aislicer-<user SID>`,
+  stands in for the socket (DECISIONS.md #16): a DACL that names only the user replaces the 0600
+  mode, `PIPE_REJECT_REMOTE_CLIENTS` keeps it off the network, `FILE_FLAG_FIRST_PIPE_INSTANCE`
+  makes the core refuse to start when another process holds the name (squatting), and the peer
+  UID check becomes the user SID of the client process (`GetNamedPipeClientProcessId`, then its
+  token). The Win32 security calls live in `src/aislicer/WinSecurity.*`. Optional TCP listener binds `127.0.0.1` only (never
   `tcp::v4()` any-address, which is what upstream `HttpServer` does), checks `Host` is
   `127.0.0.1:<port>` or `localhost:<port>`, rejects any `Origin` header, and requires
   `Authorization: Bearer <token>`.
 - **Token.** 256-bit random, generated on first start, stored in `<datadir>/aislicer/mcp_token`
-  with mode 0600. Compared in constant time. Never logged, never in the repo (`.gitignore` rules in
+  with mode 0600 (on Windows `%APPDATA%\AISlicer\aislicer\mcp_token`, file and folder with a
+  protected DACL that names the user only; an existing one must be owned by the user, grant no
+  other account anything, and be no reparse point). Compared in constant time. Never logged, never in the repo (`.gitignore` rules in
   07-repo-and-branding.md). Rotatable from the AISlicer preferences.
 - **Kill switch.** MCP is off until enabled in preferences or with the environment variable
   `AISLICER_MCP=1` (an environment variable avoids adding a CLI option to upstream's option table in
@@ -258,7 +265,11 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   shows when an agent is connected, and a menu item disconnects all clients.
 - **Filesystem.** Read paths (import) and write paths (export, save) are checked against an allowlist
   of roots (default: the user's home, minus dot-directories and the AISlicer data dir). Paths are
-  canonicalised before the check. Overwrites require `overwrite: true`.
+  canonicalised before the check, which resolves symlinks and, on Windows, junctions. Overwrites
+  require `overwrite: true`. On Windows the home is `%USERPROFILE%` unless `HOME` is set, `AppData`
+  below it is closed like a dot-directory, names compare case-insensitively, `\\?\` prefixes are
+  removed before the check, and network and device paths (`\\server\share`, `\\?\UNC\`, `\\.\`) and
+  alternate data streams (a colon after the drive letter) are refused.
 - **Dangerous settings, defined by rule, not by hand.** Two classes, computed from
   `print_config_def` at startup so new upstream keys are covered automatically:
   - *Code and machine-control settings:* `post_process` (`PrintConfig.cpp:6194`, runs scripts on the
@@ -288,7 +299,10 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   integers (`|n| <= 2^53`). A connection that breaks a limit is closed or refused. The socket
   directory must belong to the user and be closed to others; the token directory must not be
   writable by others; the adapter sends the token only to a socket whose peer UID is its own and
-  only reads a token file that is the user's and mode 0600.
+  only reads a token file that is the user's and mode 0600. On Windows the adapter sends the
+  token only to a pipe whose server process (`GetNamedPipeServerProcessId`) runs as its own user
+  SID, and reads the token file only if it is no reparse point, belongs to the user and grants no
+  other account access.
 - **Printing.** `printer.upload` with `start: true`, and `printer.start_print`, open an AISlicer-owned
   confirmation dialog showing printer, file, estimated time and filament. The prompt policy hook
   exempts this dialog by type. No answer within the timeout counts as declined. There is no setting
@@ -390,7 +404,8 @@ src/aislicer/
   AutomationScope.*       wxModalDialogHook, diagnostics, TakeSnapshot, human confirmation
   PromptPolicy.*          the answer for a described dialog (no wx; unit-tested)
   PathPolicy.*            path allowlist for import and export
-  RpcServer.*             Asio Unix socket (+ optional TCP), auth, JSON-RPC framing
+  RpcServer.*             Asio Unix socket or Windows named pipe (+ optional TCP), auth, JSON-RPC framing
+  WinSecurity.*           Windows: user SID, owner-only DACLs, owner-only check (empty elsewhere)
   EventHub.*              event filter, slicing and export jobs, waiters, notifications
   SettingsSchema.*        print_config_def -> JSON Schema, JSON <-> Orca's serialized values
   Service.*               start/stop, gated on AISLICER_MCP=1

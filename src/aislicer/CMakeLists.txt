@@ -23,11 +23,17 @@ add_library(aislicer_core STATIC
     SettingsSchema.hpp
     Token.cpp
     Token.hpp
+    WinSecurity.cpp
+    WinSecurity.hpp
 )
 target_include_directories(aislicer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # <nlohmann/json.hpp>, as tests/filament_group does.
 target_include_directories(aislicer_core SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/deps_src)
 target_link_libraries(aislicer_core PUBLIC libslic3r nlohmann_json boost_libs OpenSSL::Crypto)
+if (WIN32)
+    # The static libcrypto uses the Windows certificate store; the app gets crypt32 through libcurl.
+    target_link_libraries(aislicer_core PUBLIC crypt32)
+endif ()
 
 target_sources(libslic3r_gui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/AutomationScope.cpp

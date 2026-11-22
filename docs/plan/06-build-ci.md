@@ -58,6 +58,26 @@ At startup, the GUI shows a modal dialog asking whether to use the system SSL ce
 The Linux binary is `build/src/Release/orca-slicer` (upstream already sets that output name); the
 package is `build/package`. Install `ccache` for faster rebuilds.
 
+## Linux reference build in WSL2
+
+On a Windows machine the Linux build and the Linux E2E suites run in WSL2 (Ubuntu 24.04) with the
+same commands as above. Things WSL needs on top of a plain Ubuntu:
+
+- **The `en_US.UTF-8` locale must exist** (`sudo locale-gen en_US.UTF-8`). Without it AISlicer
+  blocks at startup on a modal "Switching language failed" dialog, so every E2E run times out.
+- **`x11-utils`** for `xwininfo`, which the E2E harness uses to find windows under Xvfb.
+- **WSLg off**: `guiApplications=false` under `[wsl2]` in `%UserProfile%\.wslconfig`. WSLg mounts
+  `/tmp/.X11-unix` read-only, so Xvfb cannot create its socket there and the harness never gets a
+  display.
+- **A RAM cap**: `memory=8GB` in the same section keeps a parallel build from starving Windows.
+  Build with `-j 4` and one link at a time (`-DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link`),
+  and never at the same time as a Windows build.
+- Run commands from Windows with `wsl -d Ubuntu-24.04 --exec bash -lc '...'`. Without `--exec`, WSL
+  hands the line to a shell first, which expands `$variables` before `bash -lc` sees them.
+- Keep the tree in the Linux file system (`~/AISlicer`), not under `/mnt/c`, where builds are much
+  slower. A Linux worktree can fetch a branch from the Windows clone
+  (`git fetch /mnt/c/dev/AISlicer <branch>`).
+
 ## Dev loop
 
 ```bash
@@ -97,6 +117,12 @@ AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aisli
   reports the kernel UID. `tests/aislicer` checks the permissions that keep other users out:
   socket mode 0600 inside a 0700 folder. The core also compares the peer UID (`RpcServer.cpp`,
   `peer_is_same_user`).
+- E2E on Windows: the same `cargo test` command, from a normal (not elevated) shell. There is no
+  Xvfb; AISlicer opens on the desktop and the harness clicks and types with real input, so nobody
+  may use the PC while a suite runs, and suites run one at a time. The pipe is
+  `\\.\pipe\aisl-<suite>-<pid>`; the no-TCP check reads `netstat -ano`. A client of another user is
+  again not checked live; `tests/aislicer` checks the owner-only DACL, the refusal of a squatted
+  pipe name, and the SID comparison (`win::process_is_current_user`) with the System process.
 - Upstream tests: `ctest --test-dir build/tests -C Release --output-on-failure`.
 
 ## CI for a private repository

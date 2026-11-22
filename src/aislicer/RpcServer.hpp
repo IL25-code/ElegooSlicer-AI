@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Newline-delimited JSON-RPC 2.0 over a Unix socket (docs/plan/08-core-protocol.md). One I/O
-// thread owns the sockets; tool bodies run on a small worker pool so a call that waits (for the UI
+// Newline-delimited JSON-RPC 2.0 over a Unix socket, or a named pipe on Windows
+// (docs/plan/08-core-protocol.md). One I/O thread owns the connections; tool bodies run on a small worker pool so a call that waits (for the UI
 // thread, for slicing) never blocks other connections or rpc.cancel.
 #pragma once
 
@@ -22,7 +22,7 @@ public:
     // descriptors or worker threads; a client that exceeds one is disconnected or refused.
     struct Options
     {
-        std::string               socket_path;
+        std::string               socket_path; // on Windows the pipe name, \\.\pipe\<name>
         std::string               token;
         std::string               server_name = "AISlicer";
         std::string               server_version;
@@ -42,10 +42,13 @@ public:
 
     // Binds the socket (mode 0600) and starts serving. The parent directory is created with mode
     // 0700 when missing; an existing one must belong to this user, be no symlink and be closed to
-    // group and others. A leftover socket is removed only if nothing answers on it. Throws
-    // std::runtime_error.
+    // group and others. A leftover socket is removed only if nothing answers on it. On Windows it
+    // creates the named pipe's first instance instead, open to this user and to local clients only,
+    // and fails if any process already serves that name. Clients of another user are refused (the
+    // peer UID, or on Windows the user SID of the pipe client's process). Throws std::runtime_error.
     void start();
-    // Closes every connection, cancels running calls, waits for them and removes the socket.
+    // Closes every connection, cancels running calls, waits for them and removes the socket (a pipe
+    // goes away with its last handle).
     // Idempotent; also run by the destructor.
     void stop();
     // Sends a notification to every authenticated connection. Thread-safe.

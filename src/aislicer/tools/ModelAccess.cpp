@@ -3,6 +3,7 @@
 
 #include "Tools.hpp"
 
+#include "../GizmoLogic.hpp"
 #include "../PlateSettings.hpp"
 #include "../Registry.hpp"
 #include "../SettingsSchema.hpp"
@@ -91,15 +92,15 @@ json bbox_json(const BoundingBoxf3& bb) { return {{"min", vec3(bb.min)}, {"max",
 
 json volume_json(const ModelVolume& v)
 {
-    json painted = json::array();
-    if (!v.supported_facets.empty())
-        painted.push_back("supports");
-    if (!v.seam_facets.empty())
-        painted.push_back("seam");
-    if (!v.mmu_segmentation_facets.empty())
-        painted.push_back("color");
-    if (!v.fuzzy_skin_facets.empty())
-        painted.push_back("fuzzy_skin");
+    // `paint`: a digest per painted kind, so a client can see that undo and redo restore the paint exactly.
+    json painted = json::array(), paint = json::object();
+    const std::pair<const char*, const FacetsAnnotation*> kinds[] = {
+        {"supports", &v.supported_facets}, {"seam", &v.seam_facets}, {"color", &v.mmu_segmentation_facets}, {"fuzzy_skin", &v.fuzzy_skin_facets}};
+    for (const auto& [kind, facets] : kinds)
+        if (!facets->empty()) {
+            painted.push_back(kind);
+            paint[kind] = paint_digest(facets->get_data());
+        }
     return {{"volume_id", v.id().id},
             {"name", v.name},
             {"type", volume_type_name(int(v.type()))},
@@ -107,7 +108,8 @@ json volume_json(const ModelVolume& v)
             {"facets", v.mesh().facets_count()},
             {"transform", transform_json(v.get_transformation())},
             {"config", config_json(v.config.get())},
-            {"painted", painted}};
+            {"painted", painted},
+            {"paint", paint}};
 }
 
 // The plate an instance lies on, or -1.

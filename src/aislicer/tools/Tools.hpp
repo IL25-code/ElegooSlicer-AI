@@ -23,6 +23,7 @@ void register_app_tools(Registry& registry);
 void register_settings_tools(Registry& registry);
 void register_model_tools(Registry& registry);
 void register_part_tools(Registry& registry);
+void register_paint_tools(Registry& registry);
 void register_preset_tools(Registry& registry);
 void register_project_tools(Registry& registry);
 void register_slice_tools(Registry& registry);

@@ -23,7 +23,10 @@
 #include <libslic3r/Utils.hpp>
 #include <slic3r/GUI/GLCanvas3D.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
+#include <slic3r/GUI/GUI_ObjectList.hpp>
+#include <slic3r/GUI/Gizmos/GLGizmosManager.hpp>
 #include <slic3r/GUI/MainFrame.hpp>
+#include <slic3r/GUI/Selection.hpp>
 #include <slic3r/GUI/Notebook.hpp>
 #include <slic3r/GUI/PartPlate.hpp>
 #include <slic3r/GUI/Plater.hpp>
@@ -252,6 +255,66 @@ ToolDef model_tool()
     return t;
 }
 
+ToolDef paint_tool()
+{
+    static const std::map<std::string, GUI::GLGizmosManager::EType> gizmos = {{"supports", GUI::GLGizmosManager::FdmSupports},
+                                                                             {"seam", GUI::GLGizmosManager::Seam},
+                                                                             {"color", GUI::GLGizmosManager::MmSegmentation},
+                                                                             {"fuzzy_skin", GUI::GLGizmosManager::FuzzySkin}};
+    ToolDef t;
+    t.name        = "render.paint";
+    t.title       = "Render an object's painting";
+    t.description = "PNG picture of one object with one kind of painting drawn as its painting gizmo draws it (supports "
+                    "and seams: enforcers and blockers in the gizmo's colours; color: each filament's colour; fuzzy skin: "
+                    "the painted area), framed on the object, from a camera preset or a free camera. The gizmo is opened "
+                    "only for the picture: an open gizmo is closed, and the selection, camera, visible tab and undo history "
+                    "are left as they were.";
+    json props         = size_properties();
+    props["camera"]    = camera_property();
+    props["object_id"] = id_property("object");
+    props["kind"]      = {{"enum", {"supports", "seam", "color", "fuzzy_skin"}}};
+    t.input_schema     = {{"type", "object"}, {"required", {"object_id", "kind"}}, {"properties", props}, {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext& ctx) {
+        const unsigned    w      = args.value("width", 1024);
+        const unsigned    h      = args.value("height", 768);
+        const json        camera = args.value("camera", json("iso"));
+        const std::string kind   = args["kind"];
+        check_camera(camera);
+        return render_with(false, ctx, [&](GUI::Plater& p) {
+            const size_t idx = object_index(p.model(), args["object_id"]);
+            if (kind == "color" && GUI::wxGetApp().filaments_cnt() < 2)
+                throw ToolError("PRECONDITION_FAILED", "Color painting needs at least two filaments; add one with filaments.set_count");
+            GUI::GLCanvas3D&                canvas = *p.get_view3D_canvas3D();
+            GUI::GLGizmosManager&           gm     = canvas.get_gizmos_manager();
+            GUI::Selection&                 sel    = canvas.get_selection();
+            const GUI::Selection::EMode     mode   = sel.get_mode();
+            const std::vector<unsigned int> saved(sel.get_volume_idxs().begin(), sel.get_volume_idxs().end());
+            // Opening and closing a painting gizmo takes undo snapshots; this picture takes none.
+            GUI::Plater::SuppressSnapshots quiet(&p);
+            gm.reset_all_states();
+            sel.clear();
+            sel.add_instance(unsigned(idx), 0, true);
+            Slic3r::ScopeGuard restore([&] {
+                gm.reset_all_states();
+                sel.clear();
+                if (!saved.empty())
+                    sel.add_volumes(mode, saved, true);
+                GUI::wxGetApp().obj_list()->update_selections();
+                canvas.set_as_dirty();
+            });
+            // An open painting gizmo draws the painting inside the scene (GLCanvas3D::_render_objects).
+            const GUI::GLGizmosManager::EType type = gizmos.at(kind);
+            if (!gm.open_gizmo(type) || gm.get_current_type() != type)
+                throw ToolError("PRECONDITION_FAILED", "The " + kind + " painting gizmo could not be opened for this object");
+            ToolResult r;
+            r.images.push_back(capture(p, canvas, camera, p.model().objects[idx]->instance_bounding_box(0), w, h));
+            r.content = {{"object_id", args["object_id"]}, {"kind", kind}, {"camera", camera}, {"width", w}, {"height", h}};
+            return r;
+        });
+    };
+    return t;
+}
+
 // Layer indexes (0-based, inclusive) for the `layers` argument.
 std::array<unsigned, 2> layer_range(const GUI::GCodeViewer& viewer, const json& args)
 {
@@ -344,6 +407,7 @@ ToolDef preview_tool()
 void register_render_tools(Registry& registry)
 {
     registry.add(model_tool());
+    registry.add(paint_tool());
     registry.add(preview_tool());
 }
 

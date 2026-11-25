@@ -77,5 +77,16 @@ These upstream behaviours are used as they are:
   Unsaved Changes dialog's Transfer and Discard do. Saving uses `Tab::save_preset(name, detach)`
   after the Save dialog's own `check_preset_name`. Filament slots: `Sidebar::add_filament`,
   `delete_filament`, `PlaterPresetComboBox::sync_colour_config`.
+- **Painting**: a `TriangleSelector` of the part's mesh holding its paint, `select_patch` with the
+  height range cursor or `set_facet`, then `FacetsAnnotation::set` and what the painting gizmos'
+  `update_model_object` calls; `GLGizmosManager::reset_all_states` closes an open gizmo first.
+- **Cut**: `Cut::perform_with_plane` and `Plater::apply_cut_object_to_model`, as `GLGizmoCut3D::perform_cut`
+  calls them. Its two helpers `update_object_cut_id` and `synchronize_model_after_cut` have external
+  linkage in `GLGizmoCut.cpp` but no header, so `src/aislicer/tools/PaintTools.cpp` declares them;
+  a merge that makes them `static` shows up as a link error.
+- **Lay flat**: `lay_on_face_planes`, `find_largest_plane`, `find_plane_by_normal` (`LayOnFace.hpp`)
+  and `Selection::flattening_rotate` with `GLCanvas3D::do_rotate`, as the Lay on face gizmo does.
+- **Paint render**: `GLGizmosManager::open_gizmo` for the painting gizmo under
+  `Plater::SuppressSnapshots`, so `GLCanvas3D::render_offscreen` draws the gizmo's paint.
 - **Change notifications**: a `wxTimer` in the EventHub compares the undo stack and the preset
   selection with the last look (02 §9).

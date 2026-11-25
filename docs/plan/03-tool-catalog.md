@@ -57,7 +57,7 @@ Pinned to upstream `3838002`.
 | `project.new` | `discard_unsaved?: bool=false` | – | `Plater::new_project(skip_confirm, silent)` (`Plater.hpp:382`); `CONFLICT` while the project or its presets have unsaved changes, unless `discard_unsaved` | M (project separator) |
 | `project.open` | `path: string, load?: enum(all|geometry_only)=all, discard_unsaved?: bool=false, trust_project_gcode?: bool=false` | `project_state` | `all`: `Plater::load_project` (`:384`), after the 3MF's presets are read with `Model::read_from_archive(LoadConfig)` and checked with `PresetBundle::validate_presets` and `different_settings_to_system` (load_project ignores the answers of its own "Modified G-code" prompts, so the check comes first): customized presets or changed code settings return `CONFIRMATION_REQUIRED` unless trusted, and are shown to the user when trusted. `geometry_only`: `load_files(LoadModel)`, one undo step | M |
 | `project.save` | `path?: string (save as), overwrite?: bool=false` | `{path}` | `Plater::set_project_filename(path)` then `save_project(false)`; the old name is restored when the save fails | R (file only) |
-| `project.state` | `include?: enum(objects|plates|presets|all)=all` | object tree (objects, volumes with type, instances with transform, per-object config keys, painted flags), plates, active presets, dirty flags, project path | `Plater::model()`, `get_partplate_list` | R |
+| `project.state` | `include?: enum(objects|plates|presets|all)=all` | object tree (objects, volumes with type, instances with transform, per-object config keys, painted kinds `painted` and a digest of each kind's painted data `paint`), plates, active presets, dirty flags, project path | `Plater::model()`, `get_partplate_list` | R |
 
 ## Model
 
@@ -69,7 +69,7 @@ Pinned to upstream `3838002`.
 | `model.clone` | `object_ids, count?: int=1` | `{object_ids}` | select + `Selection::clone(count)` (`Plater::clone_selection` only opens the Clone dialog) | M |
 | `model.fill_plate` | `object_id` | `{instance_ids}` | `Plater::fill_bed_with_instances` (`:571`) | M |
 | `model.transform` | `target: {object_id, instance_id?} | {volume_id}, translate?: [x,y,z], rotate_deg?: [x,y,z], scale?: number|[x,y,z], size_mm?: [x,y,z], mirror?: enum(x|y|z), mode?: enum(absolute|relative)=relative` | `{object}` | the Selection's `mirror/rotate/scale/translate` then `GLCanvas3D::do_mirror/do_rotate/do_scale/do_move`, as the manipulation panel does; objects stay on the bed (`changed_object` always drops them), so there is no `drop_to_bed` | M |
-| `model.lay_flat` | `object_id, face?: enum(largest|lowest_cg)=largest` or `normal: [x,y,z]` | new rotation | new code (rotation from chosen face normal), same result as the flatten gizmo | M |
+| `model.lay_flat` | `object_id, face?: enum(largest|lowest_cg)=largest` or `normal: [x,y,z]` (world) | `{face: {normal_object, area_mm2}, rotation_deg, object}` | the Lay on face gizmo's candidate faces, `lay_on_face_planes` (`LayOnFace.hpp`): `largest` is `find_largest_plane`, `normal` is `find_plane_by_normal` after the instance rotation, `lowest_cg` the face nearest to the centre of mass; then select + `Selection::flattening_rotate` and `GLCanvas3D::do_rotate`, as a click on the face does. No face (a sphere) is `PRECONDITION_FAILED` | M |
 | `model.auto_orient` | `object_ids?: int[] (default all)` | rotations | select + `Plater::orient()` (`:740`), job waited | M |
 | `model.arrange` | `plate?: int|"all"` | positions | `Plater::arrange()` (`:739`) with the arrange settings the GUI's arrange dialog keeps (no spacing or rotation input), job waited | M |
 | `model.split` | `object_id, into?: enum(objects|parts)=objects` | new ids | select + `Plater::split_object()` (`:785`; the `split_object(obj_idx)` overload is declared but not defined), `split_volume` (`:786`) | M |
@@ -81,38 +81,57 @@ Pinned to upstream `3838002`.
 | `model.set_part_type` | `volume_id, type` | – | `ObjectList::change_part_type` without its dialog: the same checks, `ModelVolume::set_type`, `reorder_volumes_and_get_selection` | M |
 | `model.height_ranges` | `object_id, ranges: [{z_min, z_max, settings?: {key: value}}]` (replaces) | `{object}` | `ModelObject::layer_config_ranges` from `get_default_layer_config` plus the settings, then the object list's layer items rebuilt (`GetLayerRootItem`, `add_layer_root_item`) | M |
 | `model.set_filament` | `object_id|volume_id, slot: int` | – | select + `ObjectList::set_extruder_for_selected_items` (`:500`) | M |
-| `model.cut` | `object_id, instance_id?, plane: {point: [x,y,z], normal: [x,y,z]} | {z: number}, keep: enum(upper|lower|both)=both, connectors?: none` | new object ids | `Plater::cut(obj_idx, instance_idx, plane_points, ModelObjectCutAttributes)` (`:576`) | M |
+| `model.cut` | `object_id, instance_id?, plane: {point: [x,y,z], normal: [x,y,z]} | {z: number}` (world, normal towards the upper part), `keep: enum(upper|lower|both)=both, connectors?: enum(none)` | `{objects: [{object_id, name, bbox}]}` | what `GLGizmoCut3D::perform_cut` does with the gizmo's defaults (keep both as objects, upper part placed on its cut, no connectors, `keep_painting` from the preferences): `update_object_cut_id`, `Cut::perform_with_plane` with the gizmo's cut matrix, `Plater::apply_cut_object_to_model`, `synchronize_model_after_cut` (`Plater::cut` is declared but not defined). A plane with all of the object on one side, or a zero normal, is `INVALID_ARGUMENT` | M |
 | `model.add_text` | `object_id?` (none = new object), `text: string, font?: string, height_mm: number, depth_mm: number, type: enum(part|negative|modifier)=part, placement: {point: [x,y,z], normal: [x,y,z]} | {on_plate: [x,y]}` | `{volume_id}` | placeholder, M6: text volumes built by `GLGizmoEmboss` jobs *(no non-interactive API identified)* | M |
 | `model.edit_text` | `volume_id`, any `model.add_text` field | – | placeholder, M6 | M |
 | `model.export_stl` | `path, object_ids?: int[], separate?: bool, overwrite?: bool=false` | `{paths}` | `Plater::export_stl` (`:599`) with its `path` argument (upstream-hooks.md) | R (file only) |
 
 ## Painting (semantic gizmo equivalents)
 
-All painting tools share one input shape and write `ModelVolume::{supported_facets, seam_facets,
-mmu_segmentation_facets, fuzzy_skin_facets}` (`Model.hpp:933-942`) through a `TriangleSelector`
-(`TriangleSelector::set_facet`, `TriangleSelector.hpp:393`), then call `Plater::changed_object`.
+The painting tools write `ModelVolume::{supported_facets, seam_facets, mmu_segmentation_facets,
+fuzzy_skin_facets}` through a `TriangleSelector` holding the part's current paint, as the painting
+gizmos do: an open gizmo is closed first (it keeps its own copy of the paint), then
+`FacetsAnnotation::set`, `ObjectList::update_info_items`, for color
+`PartPlateList::notify_instance_update`, and `Plater::changed_object`. The rule logic is
+`src/aislicer/GizmoLogic.cpp`, unit-tested without a GUI.
 
 ```
-target:  {object_id, volume_ids?: int[]}
-rule:    one of
-  {overhang: {max_angle_deg: number}}               facets whose normal is within angle of -Z
-  {height:   {z_min: number, z_max: number}}         facets intersecting the slab (world Z)
-  {box:      {min: [x,y,z], max: [x,y,z]}}           facets inside an axis-aligned box
-  {normal:   {direction: [x,y,z], tolerance_deg}}    facets facing a direction
-  {facets:   {indices: int[]}}                       explicit original-mesh facet ids
-  {seed:     {point: [x,y,z], angle_deg: number}}    smart fill from a surface point (seed_fill_select_triangles, :356)
+target:  {object_id, volume_ids?: int[] (at most 1000)}
+rule:    one of (world coordinates, where the object's first instance is)
+  {overhang: {max_angle_deg: 0..90}}                      facets whose normal is within the angle of -Z
+                                                          (inclusive; the gizmo's overhang highlight)
+  {height:   {z_min, z_max}}                              facets crossing the slab, split at its faces
+                                                          (the gizmo's height range brush, select_patch
+                                                          with a HeightRange cursor)
+  {box:      {min: [x,y,z], max: [x,y,z]}}                facets with all three corners inside
+  {normal:   {direction: [x,y,z], tolerance_deg: 0..180}} facets whose normal is within the angle
+  {facets:   {indices: int[] (1..100000 items)}}          original-mesh facet indices
+  {seed:     {point: [x,y,z], angle_deg: 0..180}}         smart fill: from the facet nearest to the
+                                                          point (within 1 mm), across edges whose
+                                                          facets bend at most angle_deg
   {all: true}
-combine: enum(replace|add|subtract) = add
+combine: enum(add|replace|subtract) = add
+  add       the matched area gets the state, over whatever it had
+  replace   this kind of paint is cleared from the target parts first, then add
+  subtract  this kind of paint is cleared from the matched area, whatever its state
 ```
+
+Rules other than `height` set whole facets of the original mesh (`TriangleSelector::set_facet`),
+which also drops finer brush strokes inside those facets. Coordinates are bounded to +/-100000 mm.
+Only solid parts can be painted, as in the gizmos; a modifier, negative volume or support
+enforcer/blocker in `volume_ids` is `INVALID_ARGUMENT`, a part of another object `NOT_FOUND`. A
+rule that matches nothing changes nothing and takes no undo step: the result is
+`{facets_painted: 0, area_mm2: 0}` with a warning diagnostic. `facets_painted` and `area_mm2`
+describe the area the rule matched (original-mesh facets with some of it, and its world area).
 
 | Tool | Extra input | Output | |
 |---|---|---|---|
 | `paint.supports` | `state: enum(enforce|block|clear)` | `{facets_painted, area_mm2}` | M |
 | `paint.seam` | `state: enum(enforce|block|clear)` | same | M |
-| `paint.color` | `slot: int` (0 clears) | same | M |
+| `paint.color` | `slot: 0..32` (0 clears to the part's own filament); a slot above the filament count is `INVALID_ARGUMENT`, a slot with one filament `PRECONDITION_FAILED` (the gizmo needs two) | same | M |
 | `paint.fuzzy_skin` | `state: enum(enable|clear)` | same | M |
-| `paint.clear` | `kind: enum(supports|seam|color|fuzzy_skin|all)` | – | M |
-| `paint.stats` | `target` | per kind: painted facet count and area | R |
+| `paint.clear` | `target, kind: enum(supports|seam|color|fuzzy_skin|all)` | `{cleared: [kind]}`; nothing to clear takes no undo step | M |
+| `paint.stats` | `target` | per kind and state (`enforce`/`block`, `enable`, color slots as `"2"`): `{facets, area_mm2}`, in total and per part (`volumes`) | R |
 
 ## Plates
 
@@ -153,7 +172,7 @@ disabled then).
 |---|---|---|---|---|
 | `render.model` | `plate?: int, camera?: enum(iso|top|bottom|front|rear|left|right)=iso | {eye: [x,y,z], target: [x,y,z]}, width?: int=1024, height?: int=768, show_bed?: bool=true, highlight?: {object_ids}` | PNG image + `{camera}` | `GLCanvas3D::render_offscreen` with the plater `Camera`: `select_view` for presets, `Camera::look_at(eye, target, up)` for a free camera, zoomed with `zoom_to_box` to fit the objects seen from that direction; `highlight` sets the drawn volumes' `GLVolume::selected` flags (the selection look) for that one picture | R |
 | `render.preview` | `plate?: int, layers?: {from: int, to: int} | {z_from_mm, z_to_mm}, view_type?: enum(summary|feature_type|color_print|speed|height|width|volumetric_flow|layer_time|fan_speed|temperature|tool)=feature_type, camera?, width?, height?, show_travel?: bool=false, legend?: bool=true` | PNG image + legend as JSON | `GCodeViewer::set_layers_z_range` (`GCodeViewer.hpp:575`), `set_view_type` (`:531`, `libvgcode::EViewType`), preview canvas (`Plater::get_preview_canvas3D`, `Plater.hpp:728`), new `CanvasCapture` | R |
-| `render.paint` | `object_id, kind: enum(supports|seam|color|fuzzy_skin), camera?` | PNG | painting overlay rendered by entering the gizmo view state *(approach unverified)* | R |
+| `render.paint` | `object_id, kind: enum(supports|seam|color|fuzzy_skin), camera?, width?, height?` | PNG + `{object_id, kind, camera}` | the object selected and its painting gizmo opened (`GLGizmosManager::open_gizmo`) with snapshots suppressed, so the gizmo draws the paint inside the scene (`GLCanvas3D::_render_objects`), then `render_offscreen` framed on the object; the gizmo is closed and the selection restored afterwards. An open gizmo is closed. `color` with one filament is `PRECONDITION_FAILED` (the gizmo is not offered) | R |
 
 Rendering tools switch the visible tab (3D view or preview) and restore it afterwards, because the
 capture uses the canvas's GL context. Images are capped at 2048 x 2048.

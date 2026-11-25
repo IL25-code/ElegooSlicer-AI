@@ -68,6 +68,7 @@ void start()
         register_settings_tools(*registry);
         register_model_tools(*registry);
         register_part_tools(*registry);
+        register_paint_tools(*registry);
         register_preset_tools(*registry);
         register_project_tools(*registry);
         register_slice_tools(*registry);

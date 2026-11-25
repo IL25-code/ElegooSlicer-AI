@@ -207,6 +207,8 @@ ToolDef paint_tool(const std::string& kind_name, const std::string& title, const
                     ctx.diagnostics.push_back({{"kind", "warning"}, {"message", "The rule matched no facet; nothing was painted"}});
                     return json{{"facets_painted", 0}, {"area_mm2", 0.}};
                 }
+                // The painting gizmos work in the 3D view, and undo too (Plater::can_undo).
+                show_3d_view(p);
                 AutomationScope scope(ctx, tool);
                 close_gizmos(p);
                 bool updated = false;
@@ -264,6 +266,7 @@ ToolDef clear_tool()
                             }
                 if (clear.empty())
                     return json{{"cleared", cleared}};
+                show_3d_view(p);
                 AutomationScope scope(ctx, "paint.clear");
                 close_gizmos(p);
                 for (Kind kind : clear) {
@@ -322,9 +325,11 @@ ToolDef stats_tool()
                         for (const auto& [state_name, state] : list) {
                             const PaintArea a     = painted_area(selector, world, state);
                             vol[name][state_name] = area_json(a);
-                            json& sum             = totals[name][state_name];
-                            sum["facets"]         = sum.value("facets", size_t(0)) + a.facets;
-                            sum["area_mm2"]       = sum.value("area_mm2", 0.) + a.area_mm2;
+                            json& sum = totals[name][state_name];
+                            if (sum.is_null())
+                                sum = area_json(PaintArea());
+                            sum["facets"]   = sum["facets"].get<size_t>() + a.facets;
+                            sum["area_mm2"] = sum["area_mm2"].get<double>() + a.area_mm2;
                         }
                     }
                     volumes.push_back(std::move(vol));

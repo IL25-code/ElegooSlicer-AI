@@ -94,7 +94,7 @@ fn prism_stl(points: &[(f64, f64)], depth: f64) -> String {
     s + "endsolid prism\n"
 }
 
-/// The G-code's extrusions: (feature, tool, x, y, z, e) for every move that extrudes.
+/// The G-code's extrusions: (feature, tool, x, y, z, e) for every move that extrudes along a path.
 fn extrusions(gcode: &str) -> Vec<(String, i32, f64, f64, f64, f64)> {
     let (mut feature, mut tool, mut relative) = (String::new(), 0, true);
     let (mut x, mut y, mut z, mut e) = (0., 0., 0., 0.);
@@ -116,6 +116,8 @@ fn extrusions(gcode: &str) -> Vec<(String, i32, f64, f64, f64, f64)> {
             tool = t;
         } else if ["G0 ", "G1 ", "G2 ", "G3 "].iter().any(|g| code.starts_with(g)) {
             let mut de = 0.;
+            // An unretract (E alone) is not a path; it happens wherever the last travel ended.
+            let path = code.contains('X') || code.contains('Y');
             for word in code.split_whitespace().skip(1) {
                 let v = word[1..].parse::<f64>().unwrap_or(0.);
                 match &word[..1] {
@@ -131,7 +133,7 @@ fn extrusions(gcode: &str) -> Vec<(String, i32, f64, f64, f64, f64)> {
                     _ => {}
                 }
             }
-            if de > 0. {
+            if de > 0. && path {
                 out.push((feature.clone(), tool, x, y, z, de));
             }
         }
@@ -161,8 +163,9 @@ fn matrix(o: &Value, path: &str) -> [[f64; 4]; 3] {
     std::array::from_fn(|r| std::array::from_fn(|c| m[r * 4 + c].as_f64().unwrap()))
 }
 
-fn apply(m: &[[f64; 4]; 3], p: [f64; 3], translate: bool) -> [f64; 3] {
-    std::array::from_fn(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + if translate { m[r][3] } else { 0. })
+/// The linear part of `m` applied to a direction.
+fn apply(m: &[[f64; 4]; 3], d: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|r| m[r][0] * d[0] + m[r][1] * d[1] + m[r][2] * d[2])
 }
 
 /// The upstream CLI lays the wedge on its largest face (--ground-largest-face: the Lay on face
@@ -172,6 +175,8 @@ fn cli_largest_face_rotation(bin: &Path, run_dir: &Path, stl: &Path) -> [[f64; 3
     for (kind, preset) in presets() {
         write_json(&oracle.join(format!("{kind}.json")), &preset);
     }
+    // Without --slice the CLI does not create the output folder.
+    fs::create_dir_all(oracle.join("out")).unwrap();
     let status = Command::new(bin)
         .arg("--datadir").arg(oracle.join("data"))
         .arg("--load-settings").arg(format!("{};{}", oracle.join("machine.json").display(), oracle.join("process.json").display()))
@@ -224,6 +229,8 @@ fn m4_gizmos() {
     // --- 1. Supports only under the painted area ---
     let a = import(mcp, "gamma_a.stl");
     let b = import(mcp, "gamma_b.stl");
+    // Imports land at the plate's centre; B goes 40 mm behind A.
+    mcp.ok("model_transform", json!({"target": {"object_id": b}, "translate": [0, 40, 0]}));
     // Supports from enforcers only: support on, of a manual type.
     mcp.ok("settings_set", json!({"values": {"enable_support": true, "support_type": "normal(manual)"}}));
     let unpainted = extrusions(&slice_gcode(mcp, &home, "supports_none"));
@@ -240,14 +247,22 @@ fn m4_gizmos() {
     let support: Vec<_> = painted.iter().filter(|m| is_support(&m.0)).collect();
     let support_e: f64 = support.iter().map(|m| m.5).sum();
     let (ba, bb) = (bbox(object(&s, &a)), bbox(object(&s, &b)));
-    let under_a = support.iter().filter(|m| inside((m.2, m.3), &ba, 3.)).count();
+    // The support base outline reaches about 4 mm past the arm; B is 30 mm away.
+    let under_a = support.iter().filter(|m| inside((m.2, m.3), &ba, 5.)).count();
     let under_b = support.iter().filter(|m| inside((m.2, m.3), &bb, 0.)).count();
     println!("SUPPORT: unpainted {support_none:.3} mm of filament; painted {support_e:.3} mm in {} moves ({under_a} under A, {under_b} under B)",
              support.len());
     assert!(support_e > 1., "support under the painted arm: {support_e}");
     assert_eq!(under_a, support.len(), "every support move lies under the painted object");
     assert_eq!(under_b, 0, "no support under the unpainted object");
-    mcp.ok("settings_set", json!({"values": {"enable_support": false}}));
+    // B's arm needs support too: automatic supports put some under both.
+    mcp.ok("settings_set", json!({"values": {"support_type": "normal(auto)"}}));
+    let auto: Vec<_> = extrusions(&slice_gcode(mcp, &home, "supports_auto")).into_iter().filter(|m| is_support(&m.0)).collect();
+    let auto_b: f64 = auto.iter().filter(|m| inside((m.2, m.3), &bb, 0.)).map(|m| m.5).sum();
+    let auto_e: f64 = auto.iter().map(|m| m.5).sum();
+    println!("SUPPORT: automatic {auto_e:.3} mm, {auto_b:.3} mm of it under B");
+    assert!(auto_b > 1., "B needs support as well");
+    mcp.ok("settings_set", json!({"values": {"enable_support": false, "support_type": "normal(manual)"}}));
 
     // --- 7. Refusals ---
     let all = json!({"all": true});
@@ -257,7 +272,7 @@ fn m4_gizmos() {
     assert_eq!(mcp.err("paint_supports", json!({"target": {"object_id": a, "volume_ids": [b_part]}, "rule": all, "state": "enforce"})), "NOT_FOUND");
     let modifier = mcp.ok("model_add_part", json!({"object_id": a, "type": "modifier", "shape": {"primitive": "box"}})).body["volume_id"].clone();
     assert_eq!(mcp.err("paint_seam", json!({"target": {"object_id": a, "volume_ids": [modifier]}, "rule": all, "state": "enforce"})), "INVALID_ARGUMENT");
-    mcp.ok("model_delete_part", json!({"volume_id": modifier}));
+    mcp.ok("project_undo", json!({}));
     assert_eq!(mcp.err("paint_supports", json!({"target": {"object_id": a}, "rule": {"overhang": {"max_angle_deg": 95}}, "state": "enforce"})), "INVALID_ARGUMENT");
     assert_eq!(mcp.err("paint_supports", json!({"target": {"object_id": a}, "rule": {"normal": {"direction": [0, 0, 1], "tolerance_deg": -1}}, "state": "enforce"})), "INVALID_ARGUMENT");
     assert_eq!(mcp.err("paint_supports", json!({"target": {"object_id": a}, "rule": {"facets": {"indices": [1000000]}}, "state": "enforce"})), "INVALID_ARGUMENT");
@@ -274,14 +289,16 @@ fn m4_gizmos() {
     assert_eq!(none["facets_painted"], 0, "{none}");
 
     // --- 9. The paint render ---
+    // The underside paint is out of sight from the iso camera; blockers on the top faces are not.
+    let args = json!({"object_id": a, "kind": "supports", "width": 320, "height": 240});
     let labels = undo_labels(mcp);
-    let shown = mcp.ok("render_paint", json!({"object_id": a, "kind": "supports", "width": 320, "height": 240})).images.remove(0);
+    let unpainted_png = mcp.ok("render_paint", args.clone()).images.remove(0);
     assert_eq!(undo_labels(mcp), labels, "render_paint takes no undo step");
-    assert_eq!(png_size(&shown), (320, 240));
-    mcp.ok("paint_clear", json!({"target": {"object_id": a}, "kind": "supports"}));
-    let unpainted_png = mcp.ok("render_paint", json!({"object_id": a, "kind": "supports", "width": 320, "height": 240})).images.remove(0);
-    mcp.ok("project_undo", json!({}));
+    assert_eq!(png_size(&unpainted_png), (320, 240));
+    mcp.ok("paint_supports", json!({"target": {"object_id": a}, "rule": {"normal": {"direction": [0, 0, 1], "tolerance_deg": 1}}, "state": "block"}));
+    let shown = mcp.ok("render_paint", args).images.remove(0);
     let model_png = mcp.ok("render_model", json!({"width": 320, "height": 240})).images.remove(0);
+    mcp.ok("project_undo", json!({}));
     fs::write(run_dir.join("paint_supports.png"), &shown).unwrap();
     fs::write(run_dir.join("paint_none.png"), &unpainted_png).unwrap();
     println!("RENDER: painted {} bytes, unpainted {} bytes", shown.len(), unpainted_png.len());
@@ -319,18 +336,24 @@ fn m4_gizmos() {
     let mut t1: Vec<f64> = extrusions(&gcode).iter().filter(|m| m.1 == 1 && !m.0.to_ascii_lowercase().contains("tower")).map(|m| m.4).collect();
     t1.sort_by(f64::total_cmp);
     t1.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+    // Each tool change at the height of the layer it starts (the ;Z: marker), after the first layer.
     let mut changes: Vec<(String, f64)> = Vec::new();
-    let mut z = 0.;
+    let mut layer = None;
     for line in gcode.lines() {
-        let code = line.split(';').next().unwrap().trim();
-        if let Some(v) = code.strip_prefix("G1 ").and_then(|c| c.split_whitespace().find(|w| w.starts_with('Z'))) {
-            z = v[1..].parse().unwrap_or(z);
+        if let Some(z) = line.strip_prefix(";Z:") {
+            layer = z.trim().parse::<f64>().ok();
         }
-        if code == "T0" || code == "T1" {
+        let code = line.split(';').next().unwrap().trim();
+        if let (Some(z), true) = (layer, code == "T0" || code == "T1") {
             changes.push((code.to_owned(), z));
         }
     }
-    println!("COLOR: filament 2 printed at z {:?}..{:?} ({} layers); tool changes (tool, z) {changes:?}", t1.first(), t1.last(), t1.len());
+    println!("COLOR: filament 2 printed at z {:?}..{:?} ({} layers); tool changes (tool, layer z) {changes:?}", t1.first(), t1.last(), t1.len());
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert_eq!(changes[0].0, "T1");
+    assert!((changes[0].1 - 8.2).abs() < 1e-6, "{changes:?}");
+    assert_eq!(changes[1].0, "T0");
+    assert!((changes[1].1 - 12.2).abs() < 1e-6, "{changes:?}");
     let (lo, hi) = (*t1.first().expect("filament 2 printed"), *t1.last().unwrap());
     assert!((8.0..=8.41).contains(&lo), "first filament 2 layer at {lo}");
     assert!((11.79..=12.21).contains(&hi), "last filament 2 layer at {hi}");
@@ -396,15 +419,15 @@ fn m4_gizmos() {
     assert!((r["face"]["area_mm2"].as_f64().unwrap() - 632.456).abs() < 0.5, "{r}");
     let o = object(&s, &w);
     let inst = matrix(o, "/instances/0");
-    let vol = matrix(o, "/volumes/0");
-    // The slope's outward normal and its corners, in the STL's coordinates.
+    // The slope's outward normal (STL and mesh coordinates differ only by a translation) faces down...
     let n = 10f64.sqrt();
-    let down = apply(&inst, [3. / n, 0., 1. / n], false);
+    let down = apply(&inst, [3. / n, 0., 1. / n]);
     assert!((down[2] + 1.).abs() < 1e-6, "the slope faces down: {down:?}");
-    for corner in [[10., 0., 0.], [10., 20., 0.], [0., 0., 30.], [0., 20., 30.]] {
-        let p = apply(&inst, apply(&vol, corner, true), true);
-        assert!(p[2].abs() < 1e-3, "slope corner {corner:?} at z {}", p[2]);
-    }
+    // ...and is the object's lowest face, at Z = 0: every facet facing straight down is the slope.
+    assert!(bbox(o).0[2].abs() < 1e-3, "{o}");
+    let facing_down = mcp.ok("paint_seam", json!({"target": {"object_id": w}, "rule": {"normal": {"direction": [0, 0, -1], "tolerance_deg": 0.5}}, "state": "enforce"})).body;
+    mcp.ok("project_undo", json!({}));
+    assert!((facing_down["area_mm2"].as_f64().unwrap() - 632.456).abs() < 0.5, "{facing_down}");
     let cli = cli_largest_face_rotation(&bin, &run_dir, &models.join("wedge.stl"));
     println!("LAY_FLAT: rotation_deg {}, matrix {inst:?}; CLI --ground-largest-face rotation {cli:?}", r["rotation_deg"]);
     for (row, cli_row) in inst.iter().zip(cli.iter()) {

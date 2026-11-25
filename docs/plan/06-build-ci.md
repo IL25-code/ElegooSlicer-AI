@@ -169,6 +169,22 @@ AISLICER_MCP=1 build-dbginfo/src/RelWithDebInfo/orca-slicer --datadir /tmp/aisli
   `\\.\pipe\aisl-<suite>-<pid>`; the no-TCP check reads `netstat -ano`. A client of another user is
   again not checked live; `tests/aislicer` checks the owner-only DACL, the refusal of a squatted
   pipe name, and the SID comparison (`win::process_is_current_user`) with the System process.
+- Moonraker container (`m5_printers`): the suite starts a simulated Klipper printer with Moonraker
+  from the maintained image `ghcr.io/mainsail-crew/virtual-klipper-printer` (Klipper on simulavr,
+  Moonraker on port 7125, about 250 MB, about 220 MB of RAM, ready after about 25 s) and removes it
+  at the end:
+
+  ```bash
+  docker pull ghcr.io/mainsail-crew/virtual-klipper-printer:latest      # once
+  docker run -d --name aislicer-e2e-moonraker -p 127.0.0.1:7125:7125       ghcr.io/mainsail-crew/virtual-klipper-printer:latest              # what the suite runs
+  docker rm -f aislicer-e2e-moonraker                                   # what it runs at the end
+  ```
+
+  In WSL Docker runs inside the distribution (user in the `docker` group). With
+  `AISLICER_E2E_MOONRAKER=host:port` the suite uses a Moonraker that is already running instead,
+  for example the WSL container from the Windows build (WSL forwards `127.0.0.1` ports to Windows).
+  The printer preset points at a proxy inside the test that can slow uploads down, so
+  `printer.cancel_upload` meets an upload in flight.
 - Upstream tests: `ctest --test-dir build/tests -C Release --output-on-failure`.
 
 ## CI for a private repository

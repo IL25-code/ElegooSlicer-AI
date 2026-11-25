@@ -306,9 +306,20 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   SID, and reads the token file only if it is no reparse point, belongs to the user and grants no
   other account access.
 - **Printing.** `printer.upload` with `start: true`, and `printer.start_print`, open an AISlicer-owned
-  confirmation dialog showing printer, file, estimated time and filament. The prompt policy hook
-  exempts this dialog by type. No answer within the timeout counts as declined. There is no setting
-  that disables this.
+  confirmation dialog (`confirm_with_human`) showing printer, file, estimated time and filament,
+  before anything is sent. The prompt policy hook exempts this dialog by its name. No answer within
+  the call's timeout counts as declined. No setting, tool argument or environment variable skips it.
+  Uploads go only to the selected printer, whose settings the G-code was sliced with. An upload runs
+  on its own thread (`UploadJobs`, `src/aislicer/PrinterLogic.*`) through
+  `PrintHostJobQueue::upload_job`, the call the GUI's upload queue makes; the job table holds state
+  and progress, and a cancel stops curl through the progress callback. The threads are cancelled and
+  joined when MCP stops.
+- **Printer secrets.** API keys, passwords, access codes and the user info and query values of host
+  URLs are collected from every printer preset when MCP starts and whenever a printer tool reads
+  the presets. Printer tool results pass `scrub()`, which replaces each of them with `***`, and the
+  application log file sink gets a formatter that writes upstream's line format scrubbed the same
+  way, because upstream host code logs URLs (the CC2 info URL carries `?X-Token=`). `printer.list`
+  returns URLs through `redact_url`. Values shorter than 4 characters are not scrubbed.
 - **Confirmation dialogs** (`confirm_with_human`) put the keyboard focus on No: Orca's `MsgDialog`
   focuses Yes whatever `wxNO_DEFAULT` says, and a stray Enter or Space must not accept.
 - **Audit log.** Every mutating call is appended to `<datadir>/aislicer/audit.log` (tool, arguments

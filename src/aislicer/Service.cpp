@@ -4,6 +4,7 @@
 #include "AutomationScope.hpp"
 #include "Dispatcher.hpp"
 #include "EventHub.hpp"
+#include "PrinterLogic.hpp"
 #include "Registry.hpp"
 #include "RpcServer.hpp"
 #include "Token.hpp"
@@ -75,6 +76,7 @@ void start()
         register_export_tools(*registry);
         register_plate_tools(*registry);
         register_render_tools(*registry);
+        register_printer_tools(*registry);
 
         RpcServer::Options opt;
         opt.socket_path    = socket_path();
@@ -93,6 +95,8 @@ void start()
                 g_server->notify_all("event", event);
         });
         install_prompt_hook();
+        install_log_scrubber();
+        collect_printer_secrets();
         BOOST_LOG_TRIVIAL(info) << "AISlicer MCP: serving on " << path;
     } catch (const std::exception& e) {
         BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: not started: " << e.what();
@@ -107,6 +111,7 @@ void stop()
     set_background_hold(false);
     if (g_server)
         g_server->stop();
+    upload_jobs().shutdown();
     g_server.reset();
     g_registry.reset();
 }

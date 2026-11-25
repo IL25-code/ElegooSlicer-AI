@@ -401,3 +401,4 @@ src/slic3r/GUI/Widgets/StepCtrl.cpp
 src/aislicer/tools/SettingsTools.cpp
 src/aislicer/tools/PresetTools.cpp
 src/aislicer/tools/ProjectTools.cpp
+src/aislicer/tools/PrinterTools.cpp

@@ -13,6 +13,8 @@ add_library(aislicer_core STATIC
     PathPolicy.hpp
     PlateSettings.cpp
     PlateSettings.hpp
+    PrinterLogic.cpp
+    PrinterLogic.hpp
     PromptPolicy.cpp
     PromptPolicy.hpp
     Registry.cpp
@@ -56,6 +58,7 @@ target_sources(libslic3r_gui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/PartTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/PlateTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/PresetTools.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/PrinterTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/ProjectTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/RenderTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/SettingsTools.cpp

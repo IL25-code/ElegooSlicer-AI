@@ -36,7 +36,8 @@ git diff --stat <upstream base> -- . ':!docs' ':!src/aislicer' ':!tests/aislicer
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | `Plater::export_stl` takes an optional `path` (a folder for `multi_stls`), used instead of its file dialog | `model.export_stl` writes where the agent says, through the same export code |
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::export_gcode_3mf_to(path, export_all)`: the part of `export_gcode_3mf()` after its file dialog, moved out; `export_gcode_3mf()` calls it | `export.sliced_3mf` writes the sliced file through the same code as Export plate sliced file |
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::apply_plate_settings(...)`: the Plate Settings dialog's OK handler, moved out of `open_platesettings_dialog`, which now calls it with the dialog's choices; `Plater.hpp` includes `ParameterUtils.hpp` for `LayerPrintSequence` | `plates.set_settings` applies plate settings exactly as the dialog does |
-| `localization/i18n/list.txt` | `src/aislicer/tools/SettingsTools.cpp`, `PresetTools.cpp`, `ProjectTools.cpp` | Their confirmation dialog strings are extracted for translation |
+| `src/slic3r/Utils/Moonraker.hpp` | `Moonraker::start_print(msg, filename)` moved from private to public | `printer.start_print` starts a file already on a Moonraker printer with upstream's own request instead of a copy of it |
+| `localization/i18n/list.txt` | `src/aislicer/tools/SettingsTools.cpp`, `PresetTools.cpp`, `ProjectTools.cpp`, `PrinterTools.cpp` | Their confirmation dialog strings are extracted for translation |
 
 ## Reached without a hook
 
@@ -88,5 +89,11 @@ These upstream behaviours are used as they are:
   and `Selection::flattening_rotate` with `GLCanvas3D::do_rotate`, as the Lay on face gizmo does.
 - **Paint render**: `GLGizmosManager::open_gizmo` for the painting gizmo under
   `Plater::SuppressSnapshots`, so `GLCanvas3D::render_offscreen` draws the gizmo's paint.
+- **Printers**: printer presets with a `print_host` (Orca keeps the connection in the printer
+  preset, `PhysicalPrinterDialog`), `PrintHost::get_print_host`, `PrintHost::test`, and the static
+  `PrintHostJobQueue::upload_job` that the GUI's upload queue runs, called on an AISlicer thread.
+  The log scrubber replaces the formatter of `Slic3r::g_log_sink` (`libslic3r/utils.cpp`, external
+  linkage but no header, so `src/aislicer/PrinterLogic.cpp` declares it) with the same line format
+  plus scrubbing; a rename shows up as a link error, a format change upstream needs the copy updated.
 - **Change notifications**: a `wxTimer` in the EventHub compares the undo stack and the preset
   selection with the last look (02 §9).

@@ -30,12 +30,20 @@ void register_slice_tools(Registry& registry);
 void register_export_tools(Registry& registry);
 void register_plate_tools(Registry& registry);
 void register_render_tools(Registry& registry);
+void register_printer_tools(Registry& registry);
+// UI thread. Records the keys, passwords and URL credentials of every printer connection, so
+// tool results and log lines can be scrubbed of them (PrinterLogic.hpp).
+void collect_printer_secrets();
 
 // The common `plate` input: a 0-based plate index.
 json plate_property();
 // UI thread. Selects the plate `args["plate"]` when given (NOT_FOUND when there is none) and returns
 // the current plate's index.
 int use_plate(GUI::Plater& p, const json& args);
+
+// UI thread. slice.result for plate `index`: {plate, printable, time_s, warnings, filament,
+// total_weight_g, total_cost, layers?, sliced}. NOT_FOUND, PRECONDITION_FAILED when not sliced.
+json slice_result(GUI::Plater& p, int index);
 
 // The common `timeout_ms` input.
 inline json timeout_property() { return {{"type", "integer"}, {"minimum", 1000}, {"maximum", 3600000}}; }

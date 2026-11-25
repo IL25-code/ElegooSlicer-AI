@@ -56,7 +56,8 @@ namespace {
 
 json job_id_property() { return {{"type", "integer"}, {"minimum", 0}}; }
 
-// UI thread. slice.result for plate `index`.
+} // namespace
+
 json slice_result(GUI::Plater& p, int index)
 {
     GUI::PartPlate* plate = p.get_partplate_list().get_plate(index);
@@ -94,6 +95,8 @@ json slice_result(GUI::Plater& p, int index)
     out["sliced"] = true;
     return out;
 }
+
+namespace {
 
 // UI thread. slice.result of every plate; a plate that is not sliced is {plate, sliced: false}.
 json all_results(GUI::Plater& p)

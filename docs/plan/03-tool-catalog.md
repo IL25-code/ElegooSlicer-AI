@@ -179,14 +179,20 @@ capture uses the canvas's GL context. Images are capped at 2048 x 2048.
 
 ## Printer
 
+Printers are the printer presets that have a connection (`print_host`), as the printer's Connection
+dialog stores it; the user sets them up in the GUI and the agent cannot change them (02 §6). Every
+result of these tools passes the secret scrubber (02 §6, "Printing").
+
 | Tool | Input | Output | Wraps | |
 |---|---|---|---|---|
-| `printer.list` | – | `[{name, preset, host_type, host_url_redacted, can_upload, can_start}]` | physical printers in `PresetBundle`, `PrintHost::get_print_host` (`PrintHost.hpp:90`); API keys never returned | R |
-| `printer.test` | `name` | `{ok, message}` | `PrintHost::test` (`PrintHost.hpp:65`) | R |
-| `printer.upload` | `name, plate?: int, filename?: string, group?: string, storage?: string, start?: bool=false` | `{job_id}` | `PrintHostJob` built as in `Plater::send_gcode_legacy` (`Plater.cpp:21508`), `PrintHostJobQueue::enqueue` (`PrintHost.hpp:155`); `post_action = StartPrint` only after human confirmation | M (no snapshot) |
-| `printer.upload_status` | `job_id` | `{state, progress_pct, error}` | `PrintHostJobQueue` events | R |
-| `printer.cancel_upload` | `job_id` | – | `PrintHostJobQueue::cancel` (`PrintHost.hpp:156`) | M |
-| `printer.start_print` | `name, remote_filename` | `{started}` | host-specific start *(not all PrintHost subclasses expose start-only; unverified)*; always human-confirmed | M |
+| `printer.list` | – | `{printers: [{name, preset, selected, host_type, host_url_redacted, can_upload, can_start, can_start_print}]}` | printer presets with a `print_host` (the selected one with its unsaved edits, as `Plater::send_gcode_legacy` sends); `PrintHost::get_print_host` (`PrintHost.hpp:90`). `preset` is the system preset it inherits from. `host_url_redacted` has user info and query values replaced by `***`. `can_start`: `start: true` works (the host's post-upload actions include StartPrint); `can_start_print`: `printer.start_print` works | R |
+| `printer.test` | `name` | `{ok, message}` | `PrintHost::test` (`PrintHost.hpp:65`), off the UI thread | R |
+| `printer.upload` | `name, plate?: int, filename?: string(1..255), group?: string(..255), storage?: string(..255), start?: bool=false, timeout_ms?` | `{job_id}` | the selected printer only (G-code is sliced for it; another is `PRECONDITION_FAILED`); the plate must be sliced. The plate is written to a temporary file as Export G-code does (`Plater::export_gcode_to`; a `.gcode.3mf` with `plateindex` when the printer has `use_3mf`), then `PrintHostJobQueue::upload_job` runs on an AISlicer thread. `filename` is one path component; the extension is added when missing; it defaults to the name Export G-code suggests. `start: true` asks the person first (`confirm_with_human`, showing printer, file, estimated time and filament); a refusal or no answer within the call's timeout returns `CONFIRMATION_DECLINED` with `details.job_id`, and the file is uploaded without starting | M (no snapshot) |
+| `printer.upload_status` | `job_id` | `{job_id, printer, filename, state: queued|uploading|starting|finished|error|cancelled, progress_pct, start, started, error?}` | the upload job table (`PrinterLogic.hpp`); progress from curl's upload progress | R |
+| `printer.cancel_upload` | `job_id` | the job's status | stops the upload through its progress callback; `CONFLICT` once the upload is done | M |
+| `printer.start_print` | `name, remote_filename: string(1..1024), timeout_ms?` | `{started}` | always human-confirmed first (`CONFIRMATION_DECLINED` otherwise); Moonraker: `Moonraker::start_print` (`POST /printer/print/start`). Other hosts: `PRECONDITION_FAILED` | M |
+
+At most four uploads run at once (`BUSY` beyond).
 
 ## Not exposed as tools
 

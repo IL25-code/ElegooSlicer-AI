@@ -5,6 +5,7 @@ add_executable(${_TEST_NAME}_tests
     test_gizmo_logic.cpp
     test_path_policy.cpp
     test_plate_settings.cpp
+    test_printer_logic.cpp
     test_prompt_policy.cpp
     test_rpc_server.cpp
     test_schema.cpp

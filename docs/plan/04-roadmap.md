@@ -18,7 +18,8 @@ Effort figures are rough estimates for one developer working with an AI assistan
   each mutating call's undo step (one step named `AI: <tool>`; undo restores the model and the list
   exactly; redo restores the result). `m3_plates_output.rs` does the same for the plate tools (with
   the plates in the compared state) and compares each plate's `export.gcode` file with the GUI's own
-  export, driven by clicks and keys through XTest (`SendInput` on Windows); `m3_slice_cancel.rs` runs 100 start/cancel cycles.
+  export, driven by clicks and keys through XTest (`SendInput` on Windows); `m3_slice_cancel.rs` runs 100 start/cancel cycles. `m4_gizmos.rs` checks the M4 tools' undo steps the same way, with the paint
+  in the compared state.
 - **End-to-end (Rust, `tests/aislicer-e2e/`).** Starts Xvfb (on Windows, nothing: AISlicer runs on
   the real desktop, which must be left alone meanwhile; DECISIONS.md #17) and a real AISlicer with
   `--datadir <tmp>` (`OrcaSlicer.cpp:8286`), `AISLICER_MCP=1` and a temporary `HOME` (the path allowlist), connects through the stdio adapter
@@ -113,11 +114,24 @@ Acceptance:
 
 Tools: `paint.*`, `model.cut`, `model.lay_flat`, `render.paint`.
 
-Acceptance:
-- `paint.supports` with `overhang: 45` on a test part produces support only under the painted area
-  (verified by comparing the sliced support volume with and without painting).
-- `paint.color` by height range produces the expected filament change layers in the G-code.
-- Cut by Z plane yields two objects whose heights sum to the original.
+Acceptance (`tests/aislicer-e2e/tests/m4_gizmos.rs`, unit tests in `tests/aislicer/test_gizmo_logic.cpp`):
+- `paint.supports` with `overhang: 45` on one of two parts that both need support produces support
+  only under the painted part, with supports from enforcers only (`normal(manual)`): none without
+  painting, all support paths under the painted part with it, and automatic supports reach the other
+  part too.
+- `paint.color` by height range produces the expected filament change layers in the G-code (the
+  tool changes' layer heights).
+- Cut by Z plane yields two objects whose heights sum to the original (within 1e-3 mm); a plane that
+  misses the object is refused.
+- `model.lay_flat` with `largest` gives the same rotation as the CLI's `--ground-largest-face` (the
+  gizmo's faces and rotation), and the face ends up facing down at Z = 0.
+- One `AI: <tool>` undo step per mutating tool; undo restores the model, the painted data
+  (`project.state`'s paint digests) and the object list exactly, redo the result.
+- Painted data of all four kinds survives `project.save` and `project.open`, written by the
+  unchanged 3MF writer.
+- Refusals: bad object or part ids, non-solid parts, out-of-range angles and slots, a slot above the
+  filament count, color painting with one filament; a rule that matches nothing changes nothing.
+- `render.paint` returns a PNG that differs from the unpainted object's.
 
 ## M5: printers (about 1 to 2 weeks, after your printer decision)
 

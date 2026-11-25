@@ -30,7 +30,7 @@ std::string error_code(const PlateSettings& current, const json& args, size_t fi
 
 } // namespace
 
-TEST_CASE("Plate settings arguments keep the fields they leave out", "[PlateSettings]")
+TEST_CASE("Plate settings arguments keep the fields they leave out", "[AISlicer][PlateSettings]")
 {
     PlateSettings current;
     current.bed_type                   = btPEI;
@@ -45,7 +45,7 @@ TEST_CASE("Plate settings arguments keep the fields they leave out", "[PlateSett
     CHECK(s.spiral_mode == 2);
 }
 
-TEST_CASE("Plate settings arguments map to the dialog's choices", "[PlateSettings]")
+TEST_CASE("Plate settings arguments map to the dialog's choices", "[AISlicer][PlateSettings]")
 {
     const json args = {{"bed_type", "Textured PEI Plate"},
                        {"print_sequence", "default"},
@@ -61,7 +61,7 @@ TEST_CASE("Plate settings arguments map to the dialog's choices", "[PlateSetting
     CHECK(s.other_layers_print_sequence[0] == LayerPrintSequence{{2, 5}, {1, 2}});
 }
 
-TEST_CASE("Plate settings arguments that the dialog cannot express are refused", "[PlateSettings]")
+TEST_CASE("Plate settings arguments that the dialog cannot express are refused", "[AISlicer][PlateSettings]")
 {
     const PlateSettings current;
     CHECK(error_code(current, {{"bed_type", "Glass Plate"}}) == "INVALID_ARGUMENT");
@@ -72,7 +72,7 @@ TEST_CASE("Plate settings arguments that the dialog cannot express are refused",
     CHECK(error_code(current, {{"print_sequence", "by plate"}}) == "INVALID_ARGUMENT");
 }
 
-TEST_CASE("A bed type the printer model does not support is refused", "[PlateSettings]")
+TEST_CASE("A bed type the printer model does not support is refused", "[AISlicer][PlateSettings]")
 {
     // The printer model names unsupported bed types by their labels, as the plate settings dialog lists them.
     const ConfigOptionDef*   def       = print_config_def.get("curr_bed_type");
@@ -81,7 +81,7 @@ TEST_CASE("A bed type the printer model does not support is refused", "[PlateSet
     CHECK(error_code(PlateSettings(), {{"bed_type", def->enum_values.at(1)}}, 2, unsupported).empty());
 }
 
-TEST_CASE("Plate settings JSON names every bed type and choice", "[PlateSettings]")
+TEST_CASE("Plate settings JSON names every bed type and choice", "[AISlicer][PlateSettings]")
 {
     CHECK(bed_type_name(btDefault) == "default");
     for (int t = btDefault + 1; t < btCount; ++t) {

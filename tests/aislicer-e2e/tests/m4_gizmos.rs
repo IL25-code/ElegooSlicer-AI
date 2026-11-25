@@ -199,9 +199,21 @@ fn cli_largest_face_rotation(bin: &Path, run_dir: &Path, stl: &Path) -> [[f64; 3
     std::array::from_fn(|r| std::array::from_fn(|c| v[c * 3 + r]))
 }
 
-fn png_size(png: &[u8]) -> (u32, u32) {
-    let reader = png::Decoder::new(png).read_info().unwrap();
-    (reader.info().width, reader.info().height)
+/// Width, height and RGB of each pixel.
+fn png_pixels(png: &[u8]) -> (u32, u32, Vec<[u8; 3]>) {
+    let mut decoder = png::Decoder::new(png);
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let channels = info.color_type.samples();
+    let pixels = buf[..info.buffer_size()].chunks(channels).map(|p| [p[0], p[1], p[2]]).collect();
+    (info.width, info.height, pixels)
+}
+
+/// Red well above green and blue: the painting gizmo's blocker colour, not the grey of unpainted facets.
+fn reddish(p: [u8; 3]) -> bool {
+    i32::from(p[0]) - i32::from(p[1].max(p[2])) > 50
 }
 
 #[test]
@@ -294,15 +306,21 @@ fn m4_gizmos() {
     let labels = undo_labels(mcp);
     let unpainted_png = mcp.ok("render_paint", args.clone()).images.remove(0);
     assert_eq!(undo_labels(mcp), labels, "render_paint takes no undo step");
-    assert_eq!(png_size(&unpainted_png), (320, 240));
+    let (w, h, before) = png_pixels(&unpainted_png);
+    assert_eq!((w, h), (320, 240));
     mcp.ok("paint_supports", json!({"target": {"object_id": a}, "rule": {"normal": {"direction": [0, 0, 1], "tolerance_deg": 1}}, "state": "block"}));
     let shown = mcp.ok("render_paint", args).images.remove(0);
     let model_png = mcp.ok("render_model", json!({"width": 320, "height": 240})).images.remove(0);
     mcp.ok("project_undo", json!({}));
     fs::write(run_dir.join("paint_supports.png"), &shown).unwrap();
     fs::write(run_dir.join("paint_none.png"), &unpainted_png).unwrap();
-    println!("RENDER: painted {} bytes, unpainted {} bytes", shown.len(), unpainted_png.len());
-    assert_ne!(shown, unpainted_png, "the painted render differs from the unpainted one");
+    // The arm's top (30 x 10 mm) covers several thousand pixels in this picture; at least 1000 of
+    // them must turn from grey to the blocker red.
+    let (_, _, after) = png_pixels(&shown);
+    let turned_red = before.iter().zip(&after).filter(|(b, a)| !reddish(**b) && reddish(**a)).count();
+    let red_before = before.iter().filter(|p| reddish(**p)).count();
+    println!("RENDER: {turned_red} pixels turned to the blocker colour ({red_before} red before painting)");
+    assert!(turned_red >= 1000, "the painted top shows in the render: {turned_red} pixels");
     assert_ne!(shown, model_png);
     assert_eq!(state(mcp)["objects"].as_array().unwrap().len(), 2);
 

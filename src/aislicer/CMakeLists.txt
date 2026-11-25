@@ -7,6 +7,8 @@
 # so tests/aislicer links it without the GUI library. The GUI glue builds into libslic3r_gui.
 
 add_library(aislicer_core STATIC
+    GizmoLogic.cpp
+    GizmoLogic.hpp
     PathPolicy.cpp
     PathPolicy.hpp
     PlateSettings.cpp
@@ -50,6 +52,7 @@ target_sources(libslic3r_gui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/ModelAccess.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/ModelAccess.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/ModelTools.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/PaintTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/PartTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/PlateTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/PresetTools.cpp

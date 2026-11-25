@@ -405,14 +405,15 @@ src/aislicer/
   Dispatcher.{hpp,cpp}    run_on_ui, queue, timeouts, re-entrancy guard
   AutomationScope.*       wxModalDialogHook, diagnostics, TakeSnapshot, human confirmation
   PromptPolicy.*          the answer for a described dialog (no wx; unit-tested)
+  GizmoLogic.*            paint rules -> facets, painted areas, cut plane, lay-flat face (no GUI; unit-tested)
   PathPolicy.*            path allowlist for import and export
   RpcServer.*             Asio Unix socket or Windows named pipe (+ optional TCP), auth, JSON-RPC framing
   WinSecurity.*           Windows: user SID, owner-only DACLs, owner-only check (empty elsewhere)
   EventHub.*              event filter, slicing and export jobs, waiters, notifications
   SettingsSchema.*        print_config_def -> JSON Schema, JSON <-> Orca's serialized values
   Service.*               start/stop, gated on AISLICER_MCP=1
-  tools/                  one file per domain: app, settings, model, slice (with export), render;
-                          later presets, project, plates, paint, printer
+  tools/                  one file per domain: app, settings, model, parts, paint (with cut and lay
+                          flat), presets, project, plates, slice, export, render; later printer
   render/CanvasCapture.*  GLCanvas3D::render_offscreen, FBO capture of either canvas
   ui/                     preferences page, status indicator (later)
 tools/aislicer-mcp/       Rust adapter (cargo crate, rmcp), protocol in 08-core-protocol.md

@@ -158,6 +158,10 @@ adding the matching accept in `Config.cpp`. Two small edits.
 - The MCP adapter in `tools/aislicer-mcp/` is part of the same work and is also AGPL-3.0. It uses the
   official Rust SDK `rmcp`, licensed Apache-2.0 (workspace `Cargo.toml` of
   `modelcontextprotocol/rust-sdk`, checked 2026-11-18), which is compatible with (A)GPLv3.
+- The slicing knowledge base in `tools/aislicer-mcp/knowledge/` comes from
+  [orcaslicer-mcp](https://github.com/maxellis/orcaslicer-mcp), Copyright (C) Max Ellis,
+  AGPL-3.0-only like AISlicer. Each file keeps an attribution line, and `knowledge/NOTICE.md`
+  records the source commit. `slice.compare` takes its idea from orcaslicer-mcp's `compare_slices`.
 
 ## Upstream's own documentation rules
 

@@ -30,6 +30,14 @@ Pinned to upstream `3838002`.
 | `project.redo` | `steps?: int=1` | undo/redo labels | `Plater::redo` (`:652`); `BUSY` while a job runs | M (no new snapshot) |
 | `project.history` | – | undo/redo labels | `Plater::undo_redo_string_getter` (`:655`) | R |
 
+Resources: `aislicer://project/state` (the `project.state` document, with update notifications), and
+the slicing knowledge base: `aislicer://knowledge` lists its documents (failure modes, print physics,
+trade-offs, each with the setting keys it involves), `aislicer://knowledge/<folder>/<name>` is one
+(`text/markdown`). The knowledge documents come from
+[orcaslicer-mcp](https://github.com/maxellis/orcaslicer-mcp) by Max Ellis (AGPL-3.0-only) and are
+compiled into the adapter (`tools/aislicer-mcp/knowledge/`, `src/knowledge.rs`): read-only, a fixed
+set, readable without a running AISlicer.
+
 ## Settings and presets
 
 | Tool | Input | Output | Wraps | |
@@ -156,6 +164,8 @@ disabled then).
 | `slice.wait` | `job_id?, timeout_ms?=600000` | final status, and the `slice.result` payload (`result`); for all plates every plate's (`results`, `{plate, sliced: false}` for a plate that is not sliced). A slice of all plates that left a plate with objects unsliced ends as `error` | EventHub waiter on `EVT_PROCESS_COMPLETED` | R |
 | `slice.cancel` | `job_id?, timeout_ms?` | final job status | `BackgroundSlicingProcess::stop()` on the UI thread when it is not idle, as the slicing notification's Cancel does (`Plater::priv::init_notification_manager`); repeated until the job has ended, because slice all is idle for a moment between plates | M (no snapshot) |
 | `slice.result` | `plate?: int` | `{printable, warnings: [{code, message, level}], errors, stats: {time_s, time_silent_s?, filament: [{slot, length_m, volume_cm3, weight_g, cost}], total_weight_g, total_cost, layers, per_feature_time_s: {role: s}}}` | `PartPlate::get_slice_result()` (`PartPlate.hpp:716`), `is_slice_result_ready_for_print` (`:684`), `GCodeProcessorResult::warnings` (`GCodeProcessor.hpp:398`), `PrintEstimatedStatistics` (`:85`), `PrintStatistics` (`Print.hpp:960`), `Plater::get_slice_warning_string` (`Plater.hpp:456`) | R |
+
+| `slice.compare` | `a, b` (`.gcode` paths), `keys?: string[]` (≤ 200) | `{a, b: {path, time_s, layers, filament_mm[], filament_cm3[], filament_g, cost}, delta: {time_s, time_pct, layers, filament_mm, filament_g} (b - a), settings: [{key, a, b}] (the keys whose values differ, null where a file lacks one), keys_compared}` | `src/aislicer/SliceCompare.cpp`: the statistics and the config block OrcaSlicer writes into the G-code, read from the first 64 KiB and the last 1 MiB of each file; both paths go through `check_read_path`. Default `keys`: the settings that change time, material use and strength. After orcaslicer-mcp's `compare_slices`, which slices variants itself; this one compares files the agent exported | R |
 
 ## Output
 

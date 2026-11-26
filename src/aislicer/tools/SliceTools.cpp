@@ -7,6 +7,7 @@
 #include "../EventHub.hpp"
 #include "../PathPolicy.hpp"
 #include "../Registry.hpp"
+#include "../SliceCompare.hpp"
 
 #include <libslic3r/GCode/GCodeProcessor.hpp>
 #include <libslic3r/Model.hpp>
@@ -25,7 +26,9 @@
 #include <slic3r/GUI/PartPlate.hpp>
 #include <slic3r/GUI/Plater.hpp>
 
+#include <boost/algorithm/string/predicate.hpp>
 #include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -33,6 +36,7 @@
 #include <exception>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Slic3r::AISlicer {
 
@@ -279,6 +283,43 @@ ToolDef result_tool()
     return t;
 }
 
+ToolDef compare_tool()
+{
+    ToolDef t;
+    t.name        = "slice.compare";
+    t.title       = "Compare two slices";
+    t.description = "Compare two exported G-code files (export.gcode writes them): print time, layers and filament use with "
+                    "the differences b - a, and the settings that differ between them, from the settings each file records. "
+                    "keys names the settings to compare; by default those that change time, material use and strength.";
+    const json key = {{"type", "string"}, {"minLength", 1}, {"maxLength", 64}};
+    t.input_schema = {{"type", "object"},
+                      {"required", {"a", "b"}},
+                      {"properties",
+                       {{"a", path_property()},
+                        {"b", path_property()},
+                        {"keys", {{"type", "array"}, {"items", key}, {"minItems", 1}, {"maxItems", 200}}}}},
+                      {"additionalProperties", false}};
+    t.run = [](const json& args, CallContext&) {
+        const PathPolicy policy = default_path_policy(data_dir());
+        SliceSummary     summaries[2];
+        json             paths = json::array();
+        for (int i = 0; i < 2; ++i) {
+            const boost::filesystem::path path = check_read_path(policy, args[i == 0 ? "a" : "b"]);
+            if (!boost::iends_with(path.string(), ".gcode"))
+                throw ToolError("INVALID_ARGUMENT", "slice.compare reads .gcode files; export them with export.gcode");
+            summaries[i] = read_gcode_summary(path);
+            paths.push_back(path.string());
+        }
+        const std::vector<std::string> keys = args.contains("keys") ? args["keys"].get<std::vector<std::string>>() : default_compare_keys();
+        ToolResult r;
+        r.content         = compare_slice_summaries(summaries[0], summaries[1], keys);
+        r.content["a"]["path"] = paths[0];
+        r.content["b"]["path"] = paths[1];
+        return r;
+    };
+    return t;
+}
+
 ToolDef export_tool()
 {
     ToolDef t;
@@ -345,6 +386,7 @@ void register_slice_tools(Registry& registry)
     registry.add(wait_tool());
     registry.add(cancel_tool());
     registry.add(result_tool());
+    registry.add(compare_tool());
     registry.add(export_tool());
 }
 

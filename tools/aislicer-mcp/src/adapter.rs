@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 
 use crate::core::{CallError, Core, Incoming, read_token};
+use crate::knowledge;
 
 /// Adapter-local tool, always listed, so a client that started before AISlicer can connect later.
 pub const STATUS_TOOL: &str = "aislicer_status";
@@ -265,7 +266,9 @@ impl ServerHandler for Adapter {
         context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
         *self.0.peer.lock().unwrap() = Some(context.peer);
-        Ok(ListResourcesResult::with_all_items(vec![state_resource()]))
+        let mut all = vec![state_resource()];
+        all.extend(knowledge::resources());
+        Ok(ListResourcesResult::with_all_items(all))
     }
 
     async fn read_resource(
@@ -274,6 +277,11 @@ impl ServerHandler for Adapter {
         context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         *self.0.peer.lock().unwrap() = Some(context.peer);
+        // The knowledge base is in the adapter: readable without a running AISlicer.
+        if let Some(text) = knowledge::read(&request.uri) {
+            let contents = ResourceContents::TextResourceContents { uri: request.uri, mime_type: Some("text/markdown".into()), text, meta: None };
+            return Ok(ReadResourceResult::new(vec![contents]).into());
+        }
         if request.uri != STATE_URI {
             return Err(ErrorData::resource_not_found(format!("unknown resource {}", request.uri), None));
         }

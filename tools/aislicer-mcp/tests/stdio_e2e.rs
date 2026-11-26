@@ -348,6 +348,25 @@ async fn without_core_only_status_is_listed() {
 }
 
 #[tokio::test]
+async fn knowledge_resources_are_read_without_a_core() {
+    let dir = temp_dir("knowledge");
+    let token = dir.join("mcp_token");
+    write_file(&token, TOKEN, 0o600);
+    let mut c = Client::start(&dir.join("absent.sock"), &token).await;
+    let list = c.call(2, "resources/list", json!({})).await;
+    let uris: Vec<&str> = list["result"]["resources"].as_array().unwrap().iter().map(|r| r["uri"].as_str().unwrap()).collect();
+    assert!(uris.contains(&"aislicer://knowledge") && uris.contains(&"aislicer://knowledge/failures/stringing"), "{uris:?}");
+    let read = c.call(3, "resources/read", json!({"uri": "aislicer://knowledge/failures/stringing"})).await;
+    let contents = &read["result"]["contents"][0];
+    assert_eq!(contents["mimeType"], "text/markdown", "{read}");
+    assert!(contents["text"].as_str().unwrap().contains("# Stringing"), "{read}");
+    let index = c.call(4, "resources/read", json!({"uri": "aislicer://knowledge"})).await;
+    assert!(index["result"]["contents"][0]["text"].as_str().unwrap().contains("aislicer://knowledge/physics/cooling"), "{index}");
+    let unknown = c.call(5, "resources/read", json!({"uri": "aislicer://knowledge/../interview"})).await;
+    assert!(unknown.get("error").is_some(), "{unknown}");
+}
+
+#[tokio::test]
 async fn late_core_start_is_picked_up_by_status() {
     let dir = temp_dir("late");
     let socket = address(&dir);

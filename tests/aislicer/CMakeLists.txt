@@ -11,6 +11,7 @@ add_executable(${_TEST_NAME}_tests
     test_rpc_server.cpp
     test_schema.cpp
     test_settings_schema.cpp
+    test_slice_compare.cpp
 )
 target_link_libraries(${_TEST_NAME}_tests test_common aislicer_core Catch2::Catch2WithMain)
 set_property(TARGET ${_TEST_NAME}_tests PROPERTY FOLDER "tests")

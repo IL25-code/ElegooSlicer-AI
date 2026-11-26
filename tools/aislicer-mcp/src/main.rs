@@ -4,6 +4,7 @@
 
 mod adapter;
 mod core;
+mod knowledge;
 #[cfg(windows)]
 mod win;
 

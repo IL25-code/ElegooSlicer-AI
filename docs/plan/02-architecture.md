@@ -110,6 +110,8 @@ accepts exactly what the GUI accepts.
   key/value pairs.
 - MCP resources expose read-only documents: `aislicer://settings/schema` (full generated schema),
   `aislicer://project/state` (object tree, plates, presets), `aislicer://slice/result/{plate}`.
+  The slicing knowledge base (`aislicer://knowledge`, from orcaslicer-mcp) is compiled into the
+  adapter and served by it alone, so it needs no core and no file access (03-tool-catalog.md).
 
 ## 3. Threading model
 

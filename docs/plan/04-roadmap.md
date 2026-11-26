@@ -149,23 +149,13 @@ CC2 work:
 - Acceptance for the CC2 runs against the real printer with the owner present, using a small test
   print. There is no simulator.
 
-CC2 over the Elegoo cloud (preferred by the owner; DECISIONS.md #7):
-- Build `elegoo-link` with `ENABLE_CLOUD_FEATURES` as a helper executable. AISlicer talks to it over
-  IPC, as ElegooSlicer does (`IPCClient.cpp`). AISlicer itself never links the proprietary Agora RTM
-  libraries. A separate process is the boundary AGPL needs if a binary is ever given to someone
-  else. For private use it is simply the cleaner design.
-- Login: an Elegoo account web login, ported from ElegooSlicer's `UserLoginView.cpp` (AGPL, so
-  reuse is allowed). The access and refresh tokens live in `<datadir>/aislicer/elegoo_credentials`
-  (mode 0600, covered by the `.gitignore` rules) and are never part of a tool result or log line.
-  The agent cannot log in or out; the owner does that in the GUI.
-- `printer.list` shows cloud-bound printers next to configured LAN hosts. `printer.upload` and
-  `printer.start_print` choose cloud or LAN per printer; `start_print` keeps the human confirmation.
-- The SDK supports one cloud (WAN) client session per account at a time. Logging in from AISlicer
-  may sign out ElegooSlicer or the Elegoo Matrix phone app. Check this first with the owner, before
-  building the rest.
-- Order: LAN first, because it works without an account. The spike found that the SDK's LAN and
-  cloud code are separate, so the LAN path does not use the SDK (DECISIONS.md #22). Cloud follows
-  in the same milestone.
+CC2 over the Elegoo cloud: **deferred** (DECISIONS.md #23). The plan was a helper executable built
+from Elegoo's `elegoo-link` SDK with `ENABLE_CLOUD_FEATURES`, talked to over IPC "as ElegooSlicer
+does", plus an Elegoo account web login. Research showed that ElegooSlicer links the SDK and the
+proprietary Agora RTM libraries into its own process and has no helper, that the Agora binaries come
+without a licence, that the login page is made for ElegooSlicer, and that one cloud session per
+account means AISlicer and ElegooSlicer would sign each other out. The CC2 works over the local
+network only. Revisit only if Elegoo publishes a licensed cloud API.
 
 Acceptance:
 - Upload to a Moonraker instance (a local Moonraker in Docker with a virtual Klipper, or your

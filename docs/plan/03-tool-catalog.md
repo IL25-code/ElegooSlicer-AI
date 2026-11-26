@@ -198,7 +198,8 @@ At most four uploads run at once (`BUSY` beyond). `canvas_id` and `tray_id` are 
 
 ## Not exposed as tools
 
-- Account login, cloud, Bambu device page: out of scope (01-feasibility.md).
+- Account login, cloud, Bambu device page: out of scope (01-feasibility.md). The Elegoo cloud for
+  the CC2 is deferred (DECISIONS.md #23); the CC2 is reached over the local network only.
 - Application preferences (`AppConfig`): only `app.info` reads a safe subset; the agent cannot change
   preferences, MCP auth, the path allowlist or the confirmation rules.
 

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <string>
 
 namespace Slic3r {
 class PresetCollection;
@@ -38,8 +39,8 @@ void collect_printer_secrets();
 // The common `plate` input: a 0-based plate index.
 json plate_property();
 // UI thread. Selects the plate `args["plate"]` when given (NOT_FOUND when there is none) and returns
-// the current plate's index.
-int use_plate(GUI::Plater& p, const json& args);
+// the current plate's index. A switch is one undo step, "AI: <tool>" (02-architecture.md §8).
+int use_plate(GUI::Plater& p, const json& args, CallContext& ctx, const std::string& tool);
 
 // UI thread. slice.result for plate `index`: {plate, printable, time_s, warnings, filament,
 // total_weight_g, total_cost, layers?, sliced}. NOT_FOUND, PRECONDITION_FAILED when not sliced.

@@ -38,7 +38,7 @@ namespace Slic3r::AISlicer {
 
 json plate_property() { return {{"type", "integer"}, {"minimum", 0}, {"maximum", 1000}, {"description", "0-based plate index; default: the current plate"}}; }
 
-int use_plate(GUI::Plater& p, const json& args)
+int use_plate(GUI::Plater& p, const json& args, CallContext& ctx, const std::string& tool)
 {
     GUI::PartPlateList& plates = p.get_partplate_list();
     if (args.contains("plate") && args["plate"].is_number()) {
@@ -46,8 +46,10 @@ int use_plate(GUI::Plater& p, const json& args)
         if (index >= plates.get_plate_count())
             throw ToolError("NOT_FOUND", "There is no plate " + std::to_string(index) + "; this project has " +
                                              std::to_string(plates.get_plate_count()) + " plate(s), numbered from 0");
-        if (index != plates.get_curr_plate_index())
+        if (index != plates.get_curr_plate_index()) {
+            AutomationScope scope(ctx, tool);
             p.select_plate(index);
+        }
     }
     return plates.get_curr_plate_index();
 }
@@ -130,7 +132,7 @@ ToolDef start_tool()
                 if (job_status(JobKind::Slice).running() || p.background_process().running())
                     throw ToolError("BUSY", "Slicing is already running", job_status(JobKind::Slice).to_json());
                 const bool      all   = args.value("plate", json()) == "all";
-                const int       index = all ? 0 : use_plate(p, args);
+                const int       index = all ? 0 : use_plate(p, args, ctx, "slice.start");
                 AutomationScope scope(ctx);
                 begin_job(JobKind::Slice, index, {}, all);
                 // A throw below must not leave the job running, or every later call would be BUSY.
@@ -305,7 +307,7 @@ ToolDef export_tool()
                     throw ToolError("BUSY", "Another G-code export is running");
                 if (job_status(JobKind::Slice).running() || p.background_process().running())
                     throw ToolError("BUSY", "Slicing is running; wait for it with slice.wait");
-                const int index = use_plate(p, args);
+                const int index = use_plate(p, args, ctx, "export.gcode");
                 if (!p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
                     throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start first");
                 AutomationScope scope(ctx);

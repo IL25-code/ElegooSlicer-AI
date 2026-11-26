@@ -163,8 +163,9 @@ ToolDef undo_redo_tool(bool undo)
     ToolDef t;
     t.name        = undo ? "project.undo" : "project.redo";
     t.title       = undo ? "Undo" : "Redo";
-    t.description = undo ? "Undo the latest steps of the model, as Edit > Undo does. Preset edits are not part of the undo history." :
-                           "Redo steps undone with project.undo.";
+    t.description = undo ? "Undo the latest steps of the model, as Edit > Undo does. Preset edits are not part of the undo history. "
+                           "Shows the Prepare tab first, where the GUI offers undo." :
+                           "Redo steps undone with project.undo. Shows the Prepare tab first, where the GUI offers redo.";
     t.read_only    = false;
     t.idempotent   = false;
     t.input_schema = {{"type", "object"},
@@ -178,6 +179,7 @@ ToolDef undo_redo_tool(bool undo)
                 if (!p.get_ui_job_worker().is_idle())
                     throw ToolError("BUSY", "An arrange, orient or other job is running; undo waits for it");
                 AutomationScope scope(ctx);
+                show_3d_view(p); // Plater::can_undo is false while the Preview tab shows
                 const int       steps = args.value("steps", 1);
                 int             done  = 0;
                 for (; done < steps && (undo ? p.can_undo() : p.can_redo()); ++done)

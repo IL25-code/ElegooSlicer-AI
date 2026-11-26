@@ -116,7 +116,7 @@ ToolDef sliced_3mf_tool()
                 GUI::Plater& p = plater();
                 refuse_while_slicing(p);
                 const bool all   = args.value("plate", json()) == "all";
-                const int  index = use_plate(p, args);
+                const int  index = use_plate(p, args, ctx, "export.sliced_3mf");
                 // The conditions under which the GUI enables these two exports (MainFrame::get_enable_print_status).
                 if (all ? !p.get_partplate_list().is_all_slice_result_ready_for_export() :
                           !p.get_partplate_list().get_curr_plate()->is_slice_result_ready_for_export())

@@ -151,7 +151,7 @@ ToolDef select_tool()
                 GUI::Plater& p = plater();
                 plate_at(p, args["index"]);
                 AutomationScope scope(ctx);
-                return json{{"current_plate", use_plate(p, json{{"plate", args["index"]}})}};
+                return json{{"current_plate", use_plate(p, json{{"plate", args["index"]}}, ctx, "plates.select")}};
             },
             ctx, timeout_of(args, std::chrono::seconds(30)));
         return r;
@@ -260,8 +260,8 @@ ToolDef set_settings_tool()
                 if (const VendorProfile::PrinterModel* pm = p.get_curr_printer_model())
                     unsupported = pm->not_support_bed_types;
                 const PlateSettings s = apply_plate_settings_args(plate_settings_of(plate), args, filaments, unsupported);
-                use_plate(p, json{{"plate", index}});
-                AutomationScope scope(ctx, "plates.set_settings");
+                AutomationScope scope(ctx, "plates.set_settings"); // folds the plate switch into this step
+                use_plate(p, json{{"plate", index}}, ctx, "plates.set_settings");
                 p.apply_plate_settings(s.bed_type, s.first_layer_print_sequence, s.other_layers_print_sequence, s.print_sequence,
                                        s.spiral_mode);
                 if (args.contains("name"))

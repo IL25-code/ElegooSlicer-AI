@@ -26,7 +26,7 @@ Pinned to upstream `3838002`.
 |---|---|---|---|---|
 | `app.info` | – | `version, upstream_commit, data_dir, gl {vendor, renderer, version}, mcp_protocol` | `PluginHostApp.cpp` `app_info`, `gl_info` logic | R |
 | `app.capabilities` | – | list of tool names, schema versions, feature flags (render available, printers enabled) | registry | R |
-| `project.undo` | `steps?: int=1` | undo/redo labels | `Plater::undo` (`Plater.hpp:651`); `BUSY` while a job runs | M (no new snapshot) |
+| `project.undo` | `steps?: int=1` | undo/redo labels | `Plater::undo` (`Plater.hpp:651`), after showing the Prepare tab, where the GUI offers undo; `BUSY` while a job runs | M (no new snapshot) |
 | `project.redo` | `steps?: int=1` | undo/redo labels | `Plater::redo` (`:652`); `BUSY` while a job runs | M (no new snapshot) |
 | `project.history` | – | undo/redo labels | `Plater::undo_redo_string_getter` (`:655`) | R |
 
@@ -140,7 +140,7 @@ describe the area the rule matched (original-mesh facets with some of it, and it
 | `plates.list` | – | `{plates: [{index, name, object_ids, locked, sliced, printable, settings: {bed_type, print_sequence, first_layer_print_sequence, other_layers_print_sequence, spiral_mode}}], current_plate}` (the same entries as `project.state`'s `plates`) | `PartPlateList`, `PartPlate::is_slice_result_valid`, `is_slice_result_ready_for_print` and the plate settings getters | R |
 | `plates.add` | `name?` | `{index}` | `Plater::add_plate` (the toolbar's Add plate; it selects the new plate), then `Plater::rename_plate`; `PRECONDITION_FAILED` at the plate cap (`can_add_plate`) | M |
 | `plates.delete` | `index` | `{plates}` | `Plater::delete_plate(index)`, which deletes the plate's objects too; the last plate is refused (`can_delete_plate`) | M |
-| `plates.select` | `index` | `{current_plate}` | `Plater::select_plate`, as a click on the plate | R (selection) |
+| `plates.select` | `index` | `{current_plate}` | `Plater::select_plate`, as a click on the plate; a switch is one undo step (02 §8) | M |
 | `plates.move_objects` | `object_ids, to_plate` | `{plates}` | each instance moved by the difference of the plate origins (`PartPlate::get_origin`), through `Selection::translate` and `GLCanvas3D::do_move`, as dragging it onto the other plate does; plate membership follows the position. An instance on no plate is refused | M |
 | `plates.set_settings` | `index, name?, bed_type?: enum(default|<curr_bed_type values>), print_sequence?: enum(default|by layer|by object), first_layer_print_sequence?: slot[], other_layers_print_sequence?: [{from_layer, to_layer, sequence: slot[]}], spiral_mode?: enum(default|off)` | the plate's `plates.list` entry | new public `Plater::apply_plate_settings`, the Plate Settings dialog's OK handler moved out of `open_platesettings_dialog` (upstream-hooks.md); fields left out keep their value; bed types the printer model lists as unsupported are refused, as the dialog leaves them out. Turning spiral mode on is not offered: the plate's `set_spiral_vase_mode` asks the person to change related settings (`show_spiral_mode_settings_dialog`) | M |
 

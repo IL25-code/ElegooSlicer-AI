@@ -467,15 +467,7 @@ ToolDef upload_tool()
                     throw ToolError("PRECONDITION_FAILED", "AISlicer cannot start prints on \"" + printer.name + "\" after an upload");
                 if (args.contains("slot_map") && !cc2)
                     throw ToolError("INVALID_ARGUMENT", "slot_map applies to printers with a CANVAS only");
-                {
-                    // A tool that is not read-only takes an undo step when it changes the project: here, the current plate (02 §8).
-                    const bool switches = args.contains("plate") && args["plate"].is_number() &&
-                                          args["plate"].get<int>() != p.get_partplate_list().get_curr_plate_index();
-                    std::optional<AutomationScope> scope;
-                    if (switches)
-                        scope.emplace(ctx, "printer.upload");
-                    index = use_plate(p, args);
-                }
+                index = use_plate(p, args, ctx, "printer.upload");
                 if (!p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
                     throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start first");
                 slice = slice_result(p, index);
@@ -519,7 +511,7 @@ ToolDef upload_tool()
                     throw ToolError("BUSY", "A G-code export is running");
                 if (job_status(JobKind::Slice).running() || p.background_process().running())
                     throw ToolError("BUSY", "Slicing is running; wait for it with slice.wait");
-                if (use_plate(p, {{"plate", index}}) != index || !p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
+                if (use_plate(p, {{"plate", index}}, ctx, "printer.upload") != index || !p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
                     throw ToolError("CONFLICT", "Plate " + std::to_string(index) + " changed meanwhile; slice it again");
                 if (want_start) {
                     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());

@@ -410,9 +410,19 @@ Every successful result also carries `diagnostics[]` (captured prompts and warni
   revert. `project.undo`/`project.redo` call `Plater::undo/redo`.
 - Read-only tools never snapshot. Selection changes made only to address objects use
   `SnapshotType::Selection` or none.
-- Printer tools: `printer.upload` takes `AI: printer.upload` when it switches the current plate
-  (its `plate` argument); otherwise it, `printer.start_print` and `printer.cancel_upload` change
-  only the printer, which the undo stack cannot reach, so they take no snapshot.
+- Plate switches: a tool that makes another plate current (`plates.select`, and the `plate` argument
+  of `slice.start`, `export.gcode`, `export.sliced_3mf` and `printer.upload`) takes one step
+  `AI: <tool>` for the switch, and undo makes the earlier plate current again; a call that names the
+  current plate takes none. All go through `use_plate` (`SliceTools.cpp`). The step stands in for
+  upstream's own `select partplate!` snapshot, which undo skips, because every tool that changes the
+  project is one undo step; unlike a click on a plate, it marks the project modified. Tools with
+  their own step (`plates.set_settings`, `model.arrange`) fold the switch into it.
+- Printer tools: apart from that switch, `printer.upload`, `printer.start_print` and
+  `printer.cancel_upload` change only the printer, which the undo stack cannot reach, so they take
+  no snapshot.
+- Tools that work on the 3D view's selection, and `project.undo`/`project.redo` (whose
+  `Plater::can_undo` is false while the Preview tab shows), first show the Prepare tab and finish
+  the canvas switch at once with `Plater::select_view_3D("3D")`; the tab bar alone only posts it.
 
 ## 9. Events and notifications
 

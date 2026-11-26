@@ -290,5 +290,35 @@ fn m3_plates_output() {
     fs::write(artifacts().join("m3/free.png"), free_png).unwrap();
     fs::write(artifacts().join("m3/highlight.png"), &lit).unwrap();
 
+    // A plate switch by a tool is one undo step, "AI: <tool>"; selecting the current plate takes none (02 §8).
+    let current = |mcp: &mut Mcp| mcp.ok("plates_list", json!({})).body["current_plate"].as_u64().unwrap();
+    let here = current(mcp);
+    let other = 1 - here;
+    let labels = undo_labels(mcp);
+    mcp.ok("plates_select", json!({"index": here}));
+    assert_eq!(undo_labels(mcp), labels, "selecting the current plate is no undo step");
+    mcp.ok("plates_select", json!({"index": other}));
+    let started = mcp.ok("slice_start", json!({"plate": here})).body;
+    assert_eq!(mcp.ok("slice_wait", json!({"job_id": started["job_id"], "timeout_ms": 600000})).body["state"], "finished");
+    let now = undo_labels(mcp);
+    assert_eq!(now[..2], [json!("AI: slice.start"), json!("AI: plates.select")], "{now:?}");
+    assert_eq!(now.len(), labels.len() + 2, "{now:?}");
+    // project.undo undoes while the Preview tab shows (slice.start showed it), one switch per step.
+    assert_eq!(mcp.ok("project_undo", json!({})).body["steps"], 1, "undo from the Preview tab");
+    assert_eq!(current(mcp), other);
+    assert_eq!(mcp.ok("project_undo", json!({})).body["steps"], 1);
+    assert_eq!(current(mcp), here);
+    assert_eq!(mcp.ok("project_redo", json!({"steps": 2})).body["steps"], 2);
+    assert_eq!(current(mcp), here);
+
+    // model.delete_part right after slicing, while the Preview tab shows.
+    let object = mcp.ok("plates_list", json!({})).body["plates"][here as usize]["object_ids"][0].clone();
+    let modifier = mcp.ok("model_add_part", json!({"object_id": object, "type": "modifier", "shape": {"primitive": "box", "size": [5, 5, 5]}}))
+        .body["volume_id"]
+        .clone();
+    let started = mcp.ok("slice_start", json!({})).body;
+    assert_eq!(mcp.ok("slice_wait", json!({"job_id": started["job_id"], "timeout_ms": 600000})).body["state"], "finished");
+    step(mcp, "model_delete_part", json!({"volume_id": modifier}));
+
     let _ = fs::remove_dir_all(&gui_out);
 }

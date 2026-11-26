@@ -236,8 +236,11 @@ json ids_property(const char* what)
 void show_3d_view(GUI::Plater& p)
 {
     GUI::MainFrame* frame = GUI::wxGetApp().mainframe;
-    if (frame != nullptr && !p.is_view3D_shown())
-        frame->select_tab(wxString(TAB_ID_PREPARE));
+    if (frame == nullptr || p.is_view3D_shown())
+        return;
+    frame->select_tab(wxString(TAB_ID_PREPARE));
+    // The tab bar only posts the canvas switch; make it now, so the caller works on the 3D view and its selection.
+    p.select_view_3D("3D");
 }
 
 void select_objects(GUI::Plater& p, const std::vector<size_t>& object_idxs)

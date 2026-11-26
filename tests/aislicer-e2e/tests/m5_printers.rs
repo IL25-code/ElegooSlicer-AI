@@ -189,7 +189,9 @@ fn m5_printers() {
 
     // Secrets unique to this run, so a hit in a log can only come from this run.
     let tag = std::process::id();
-    let api_key = format!("E2E-Key-{tag}-a8f3");
+    // Moonraker's own API key (a trusted client may read it): a wrong key is refused with 401.
+    let api_key = http(&addr, "GET", "/access/api_key").expect("Moonraker API key")["result"].as_str().unwrap().to_owned();
+    assert!(api_key.len() >= 16, "unexpected API key {api_key:?}");
     let password = format!("E2E-Pass-{tag}-77c1");
     let query_secret = format!("E2E-Query-{tag}-5d2e");
 

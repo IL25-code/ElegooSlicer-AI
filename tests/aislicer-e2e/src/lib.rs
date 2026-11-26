@@ -365,8 +365,8 @@ impl App {
     }
 
     /// `start` with the top-level sections of `conf` replacing those `seed` wrote to AISlicer.conf
-    /// (for example other selected presets). The vendors in `conf["vendors"]` get their system
-    /// profiles from `resources/profiles`.
+    /// (for example other selected presets). The vendors of the installed printer models in
+    /// `conf["models"]` get their system profiles from `resources/profiles`.
     pub fn start_with_conf(name: &str, extra: &[(&str, Value)], conf: &Value) -> App {
         let exe = std::env::consts::EXE_SUFFIX;
         let bin = env_path("AISLICER_BIN", &format!("build/src/Release/orca-slicer{exe}"));
@@ -381,7 +381,10 @@ impl App {
             merged.as_object_mut().unwrap().extend(conf.as_object().unwrap().clone());
             write_json(&path, &merged);
             // The cached system profiles hold only the default vendors; add the ones `conf` installs.
-            for vendor in conf.get("vendors").and_then(Value::as_object).into_iter().flat_map(|v| v.keys()) {
+            let models = conf.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut vendors: Vec<&str> = models.iter().filter_map(|m| m["vendor"].as_str()).collect();
+            vendors.dedup();
+            for vendor in vendors {
                 let profiles = repo().join("resources/profiles");
                 copy_dir(&profiles.join(vendor), &run.data.join(format!("system/{vendor}")));
                 fs::copy(profiles.join(format!("{vendor}.json")), run.data.join(format!("system/{vendor}.json"))).unwrap();

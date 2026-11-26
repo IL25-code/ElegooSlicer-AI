@@ -383,7 +383,7 @@ fn m5_cc2_lan() {
     let conf = json!({
         "presets": {"machine": "E2E CC2", "process": process, "filament": filament, "filaments": [filament]},
         "orca_presets": [{"machine": "E2E CC2", "process": process, "filament": filament}],
-        "vendors": {"Elegoo": {"Elegoo Centauri Carbon 2": "0.4"}}
+        "models": [{"vendor": "Elegoo", "model": "Elegoo Centauri Carbon 2", "nozzle_diameter": "0.4"}]
     });
     let app = App::start_with_conf("m5_cc2_lan", &[("machine", machine)], &conf);
     std::fs::write(app.run.home.join("models/square.stl"), box_stl(20., 20., 1.)).unwrap();

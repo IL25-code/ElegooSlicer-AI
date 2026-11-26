@@ -368,7 +368,12 @@ fn m5_printers() {
     http(&addr, "POST", "/printer/print/cancel");
 
     // printer.upload switching the current plate is one undo step (02 §8).
+    // Adding a plate drops the slice results, so plate 0 is sliced again before switching away.
     s.ok("plates_add", json!({}));
+    s.ok("plates_select", json!({"index": 0}));
+    s.ok("slice_start", json!({}));
+    s.ok("slice_wait", json!({}));
+    s.ok("plates_select", json!({"index": 1}));
     let history = |s: &mut Session| s.ok("project_history", json!({}))["undo"].as_array().unwrap().clone();
     let before = history(&mut s);
     let r = s.ok("printer_upload", json!({"name": "E2E Printer", "plate": 0, "filename": "e2e_plate0"}));

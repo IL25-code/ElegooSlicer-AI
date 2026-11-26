@@ -8,6 +8,7 @@
 #include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/system/error_code.hpp>
@@ -299,6 +300,98 @@ std::string error_text(int code)
     }
 }
 
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using Start = std::function<void(std::function<void(const boost::system::error_code&)>)>;
+
+// Runs one asynchronous operation on `sock` until it completes or `deadline` passes.
+template<class Socket> void run_until(boost::asio::io_context& io, Socket& sock, const Start& start, Clock::time_point deadline)
+{
+    boost::system::error_code ec   = boost::asio::error::would_block;
+    bool                      done = false;
+    start([&](const boost::system::error_code& e) {
+        ec   = e;
+        done = true;
+    });
+    io.restart();
+    io.run_until(deadline);
+    if (!done) {
+        boost::system::error_code ignored;
+        sock.close(ignored);
+        io.restart();
+        io.run();
+        throw ToolError("TIMEOUT", "The printer did not answer in time");
+    }
+    if (ec)
+        throw ToolError("PRECONDITION_FAILED", "Connection to the printer failed: " + ec.message());
+}
+
+// lan_status and token_status arrive as a number or a bool.
+bool flag(const json& result, const char* key)
+{
+    const auto it = result.find(key);
+    if (it == result.end())
+        return false;
+    return it->is_boolean() ? it->get<bool>() : it->is_number_integer() && it->get<int>() == 1;
+}
+
+} // namespace
+
+std::optional<Discovery> parse_discovery(const std::string& reply)
+{
+    const json j = json::parse(reply, nullptr, false);
+    if (j.is_discarded() || !j.is_object() || !j.contains("result") || !j["result"].is_object())
+        return std::nullopt;
+    const json& result = j["result"];
+    const auto  sn     = result.find("sn");
+    if (sn == result.end() || !sn->is_string())
+        return std::nullopt;
+    Discovery d;
+    d.serial = sn->get<std::string>();
+    // The serial goes into MQTT topics, so nothing but letters and digits.
+    if (d.serial.empty() || d.serial.size() > 64 ||
+        !std::all_of(d.serial.begin(), d.serial.end(), [](unsigned char c) { return std::isalnum(c) != 0; }))
+        return std::nullopt;
+    if (const auto model = result.find("machine_model"); model != result.end() && model->is_string())
+        d.model = model->get<std::string>().substr(0, 128);
+    d.lan_only          = flag(result, "lan_status");
+    d.needs_access_code = flag(result, "token_status");
+    return d;
+}
+
+Discovery discover(const std::string& host, std::chrono::milliseconds timeout, std::uint16_t port)
+{
+    boost::asio::io_context        io;
+    boost::asio::ip::udp::socket   sock(io);
+    boost::asio::ip::udp::resolver resolver(io);
+    boost::system::error_code      ec;
+    const auto                     endpoints = resolver.resolve(boost::asio::ip::udp::v4(), host, std::to_string(port), ec);
+    if (ec || endpoints.empty())
+        throw ToolError("PRECONDITION_FAILED", "Cannot resolve the printer's address: " + ec.message());
+    // A connected socket only receives datagrams from the printer.
+    sock.connect(*endpoints.begin(), ec);
+    if (ec)
+        throw ToolError("PRECONDITION_FAILED", "Connection to the printer failed: " + ec.message());
+    const Clock::time_point deadline = Clock::now() + timeout;
+    const std::string       request  = R"({"id":0,"method":7000})";
+    run_until(io, sock, [&](auto done) { sock.async_send(boost::asio::buffer(request), [done](const boost::system::error_code& e, std::size_t) { done(e); }); },
+              deadline);
+    // Replies are a few hundred bytes; a longer datagram is cut off and fails to parse.
+    char        reply[4096];
+    std::size_t n = 0;
+    run_until(io, sock, [&](auto done) {
+        sock.async_receive(boost::asio::buffer(reply), [done, &n](const boost::system::error_code& e, std::size_t len) {
+            n = len;
+            done(e);
+        });
+    }, deadline);
+    auto d = parse_discovery(std::string(reply, n));
+    if (!d)
+        throw ToolError("PRECONDITION_FAILED", "The printer's discovery reply holds no serial number");
+    return *d;
+}
+
 struct Session::Impl
 {
     boost::asio::io_context      io;
@@ -308,29 +401,7 @@ struct Session::Impl
     int                          next_id  = 1;
     std::uint16_t                next_pid = 1;
 
-    using Clock = std::chrono::steady_clock;
-
-    // Runs one asynchronous operation until it completes or `deadline` passes.
-    void run(const std::function<void(std::function<void(const boost::system::error_code&)>)>& start, Clock::time_point deadline)
-    {
-        boost::system::error_code ec   = boost::asio::error::would_block;
-        bool                      done = false;
-        start([&](const boost::system::error_code& e) {
-            ec   = e;
-            done = true;
-        });
-        io.restart();
-        io.run_until(deadline);
-        if (!done) {
-            boost::system::error_code ignored;
-            sock.close(ignored);
-            io.restart();
-            io.run();
-            throw ToolError("TIMEOUT", "The printer did not answer in time");
-        }
-        if (ec)
-            throw ToolError("PRECONDITION_FAILED", "Connection to the printer failed: " + ec.message());
-    }
+    void run(const Start& start, Clock::time_point deadline) { run_until(io, sock, start, deadline); }
 
     void send(const std::string& bytes)
     {
@@ -393,10 +464,10 @@ Session::Session(const std::string& host, const std::string& serial, const std::
         throw ToolError("PRECONDITION_FAILED", "Cannot resolve the printer's address: " + ec.message());
     m->run([&](auto done) {
         boost::asio::async_connect(m->sock, endpoints, [done](const boost::system::error_code& e, const auto&) { done(e); });
-    }, Impl::Clock::now() + timeout);
+    }, Clock::now() + timeout);
 
     m->send(mqtt::connect_packet(m->client_id, "elegoo", access_code, 60));
-    const mqtt::Packet ack = m->read(Impl::Clock::now() + timeout);
+    const mqtt::Packet ack = m->read(Clock::now() + timeout);
     if (ack.type != 2 || ack.body.size() < 2)
         throw ToolError("PRECONDITION_FAILED", "The printer did not accept the MQTT connection");
     if (const int rc = static_cast<unsigned char>(ack.body[1]); rc == 4 || rc == 5)
@@ -406,7 +477,7 @@ Session::Session(const std::string& host, const std::string& serial, const std::
 
     const std::string request_id = m->client_id + "_req";
     m->send(mqtt::subscribe_packet(m->pid(), {m->prefix + m->client_id + "/api_response", m->prefix + request_id + "/register_response"}));
-    for (const Impl::Clock::time_point deadline = Impl::Clock::now() + timeout;;) {
+    for (const Clock::time_point deadline = Clock::now() + timeout;;) {
         const mqtt::Packet p = m->read(deadline);
         if (p.type == 9) {
             if (p.body.find('\x80', 2) != std::string::npos)

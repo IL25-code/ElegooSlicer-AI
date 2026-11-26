@@ -8,6 +8,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/system/error_code.hpp>
@@ -276,4 +277,51 @@ TEST_CASE("A CC2 session reports a refused access code and a full printer", "[AI
         printer.start();
         CHECK(error_code([&] { Session("127.0.0.1", "SN1", "AC", std::chrono::seconds(5), printer.port()); }) == "BUSY");
     }
+}
+
+TEST_CASE("parse_discovery reads the serial number and network mode, and refuses anything else", "[AISlicer][Cc2Lan]")
+{
+    const auto d = parse_discovery(R"({"id":0,"result":{"host_name":"CC2","lan_status":0,"machine_model":"Centauri Carbon 2","sn":"F01ABC123U8L0","token_status":1}})");
+    REQUIRE(d.has_value());
+    CHECK(d->serial == "F01ABC123U8L0");
+    CHECK(d->model == "Centauri Carbon 2");
+    CHECK_FALSE(d->lan_only);
+    CHECK(d->needs_access_code);
+    // The flags arrive as numbers or bools.
+    const auto lan = parse_discovery(R"({"result":{"sn":"A1","lan_status":true,"token_status":false}})");
+    REQUIRE(lan.has_value());
+    CHECK(lan->lan_only);
+    CHECK_FALSE(lan->needs_access_code);
+    // The serial goes into MQTT topics: letters and digits only, 1 to 64 of them.
+    CHECK_FALSE(parse_discovery(R"({"result":{"sn":"A1/#"}})").has_value());
+    CHECK_FALSE(parse_discovery(R"({"result":{"sn":""}})").has_value());
+    CHECK_FALSE(parse_discovery(R"({"result":{"sn":")" + std::string(65, 'A') + R"("}})").has_value());
+    CHECK_FALSE(parse_discovery(R"({"result":{"sn":5}})").has_value());
+    CHECK_FALSE(parse_discovery(R"({"result":"x"})").has_value());
+    CHECK_FALSE(parse_discovery(R"({"id":0,"method":7000})").has_value());
+    CHECK_FALSE(parse_discovery("not json").has_value());
+}
+
+TEST_CASE("discover asks a printer over UDP and times out when it stays silent", "[AISlicer][Cc2Lan]")
+{
+    boost::asio::io_context      io;
+    boost::asio::ip::udp::socket printer{io, {boost::asio::ip::make_address("127.0.0.1"), 0}};
+    const std::uint16_t          port = printer.local_endpoint().port();
+    std::string                  request;
+    std::thread                  thread([&] {
+        char                           buf[512];
+        boost::asio::ip::udp::endpoint from;
+        boost::system::error_code      ec;
+        const std::size_t              n = printer.receive_from(boost::asio::buffer(buf), from, 0, ec);
+        request.assign(buf, n);
+        const std::string reply = R"({"id":0,"result":{"sn":"SN0042","lan_status":0,"token_status":1}})";
+        printer.send_to(boost::asio::buffer(reply), from, 0, ec);
+    });
+    const Discovery d = discover("127.0.0.1", std::chrono::seconds(5), port);
+    thread.join();
+    CHECK(json::parse(request) == json{{"id", 0}, {"method", 7000}});
+    CHECK(d.serial == "SN0042");
+    CHECK_FALSE(d.lan_only);
+    // The same socket, now never answering.
+    CHECK(error_code([&] { discover("127.0.0.1", std::chrono::milliseconds(300), port); }) == "TIMEOUT");
 }

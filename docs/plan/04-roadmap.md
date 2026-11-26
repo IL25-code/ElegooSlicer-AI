@@ -146,8 +146,15 @@ CC2 work:
   printer's MQTT. The spike read that command; AISlicer sends it from C++ (`src/aislicer/Cc2Lan.*`,
   DECISIONS.md #22) with the filament slot mapping (CANVAS) in the start call, and `printer.slots`
   reads the trays.
-- Acceptance for the CC2 runs against the real printer with the owner present, using a small test
-  print. There is no simulator.
+- The CC2 upload and start are tested against fakes (a fake MQTT broker and fake discovery in
+  `tests/aislicer`) and, for the shared upload path, against Moonraker; never against the real
+  printer. The owner keeps the printer in its default cloud mode, where its HTTP service on port 80
+  (uploads, `/system/info`) is off; uploads over the local network need LAN-only mode, which the
+  owner keeps off. In cloud mode the printer's MQTT refuses the default access code `123456`, and
+  with the right code it connects but nothing answers registration or requests, so `printer.slots`
+  and the start need LAN-only mode too. Discovery (UDP port 52700) still answers, so the printer
+  tools report cloud mode with that advice.
+  A real upload and start wait for LAN-only mode and the owner at the printer.
 
 CC2 over the Elegoo cloud: **deferred** (DECISIONS.md #23). The plan was a helper executable built
 from Elegoo's `elegoo-link` SDK with `ENABLE_CLOUD_FEATURES`, talked to over IPC "as ElegooSlicer

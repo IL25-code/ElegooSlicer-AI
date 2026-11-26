@@ -94,6 +94,19 @@ json start_params(const std::string& filename, const std::string& storage, bool 
 // The meaning of a CC2 error_code, for messages.
 std::string error_text(int code);
 
+// What a CC2 answers to discovery: {"id":0,"method":7000} on UDP port 52700, as the SDK scans. It
+// answers in cloud mode too, when its HTTP service (port 80) is off.
+struct Discovery
+{
+    std::string serial, model;
+    bool        lan_only          = false; // lan_status 1; 0 is the default cloud mode
+    bool        needs_access_code = false; // token_status 1
+};
+// A discovery reply; nullopt unless it is JSON with a serial number of 1 to 64 letters and digits.
+std::optional<Discovery> parse_discovery(const std::string& reply);
+// Asks `host` over UDP. Throws ToolError: PRECONDITION_FAILED (unreachable, no valid reply), TIMEOUT.
+Discovery discover(const std::string& host, std::chrono::milliseconds timeout = std::chrono::seconds(3), std::uint16_t port = 52700);
+
 // One short connection to a printer: connect, register, then calls. Not thread safe. Throws
 // ToolError: PRECONDITION_FAILED (unreachable, refused access code), BUSY (the printer serves too
 // many clients), TIMEOUT.

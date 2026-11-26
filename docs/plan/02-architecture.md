@@ -321,8 +321,14 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   `GET /system/info`, the request ElegooLink's connection test makes; AISlicer makes it itself, off
   the UI thread with timeouts (upstream's test writes the number into the app config, so it may only
   run on the UI thread, where a printer that never answers would freeze AISlicer), and keeps the
-  number in memory. The CANVAS trays are read before the confirmation so the dialog shows which tray
-  feeds which filament. The session runs on the tool's pool thread or the upload thread, never on
+  number in memory. In the printer's default cloud mode it serves nothing on the local network:
+  HTTP on port 80 is off, and its MQTT broker takes the access code but nothing answers registration
+  or requests there (the SDK never uses the LAN path for a printer in cloud mode). UDP discovery
+  (`{"id":0,"method":7000}` to port 52700) still answers with `lan_status`, so every CC2 step asks
+  it first (a 3 s timeout, one reply of at most 4 KB from the printer's own address) and refuses a
+  printer in cloud mode with a message that names LAN-only mode; `printer.test` reports the same
+  as a failed test. Without a discovery reply the request itself decides. The CANVAS trays are
+  read before the confirmation so the dialog shows which tray feeds which filament. The session runs on the tool's pool thread or the upload thread, never on
   the UI thread, with a 10 s timeout per step.
 - **Printer secrets.** API keys, passwords, access codes and the user info and query values of host
   URLs are collected from every printer preset when MCP starts and whenever a printer tool reads

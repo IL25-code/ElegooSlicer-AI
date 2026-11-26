@@ -139,17 +139,9 @@ bool can_start_print(const PrintHost& host, const DynamicPrintConfig& config)
 // The CC2's serial number, read as ElegooLink's test reads it (GET /system/info with the access code
 // in X-Token), but with timeouts and without the test's app config write, so it runs off the UI
 // thread; a printer that accepts the connection and never answers would otherwise freeze AISlicer.
-// Cached per host and access code. Throws PRECONDITION_FAILED. Network.
-std::string cc2_serial(const std::string& print_host, const std::string& access_code)
+// This is the HTTP service uploads use. Throws PRECONDITION_FAILED. Network.
+std::string http_serial(const std::string& print_host, const std::string& access_code)
 {
-    static std::mutex                         mutex;
-    static std::map<std::string, std::string> cache;
-    const std::string                         key = print_host + "|" + access_code;
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (auto it = cache.find(key); it != cache.end())
-            return it->second;
-    }
     std::string url = print_host.find("://") == std::string::npos ? "http://" + print_host : print_host;
     if (url.back() != '/')
         url += '/';
@@ -172,6 +164,21 @@ std::string cc2_serial(const std::string& print_host, const std::string& access_
         .perform_sync();
     if (serial.empty())
         throw ToolError("PRECONDITION_FAILED", scrub(error.empty() ? std::string("The printer did not report its serial number") : error));
+    return serial;
+}
+
+// http_serial, cached per host and access code. Network.
+std::string cc2_serial(const std::string& print_host, const std::string& access_code)
+{
+    static std::mutex                         mutex;
+    static std::map<std::string, std::string> cache;
+    const std::string                         key = print_host + "|" + access_code;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (auto it = cache.find(key); it != cache.end())
+            return it->second;
+    }
+    const std::string serial = http_serial(print_host, access_code);
     std::lock_guard<std::mutex> lock(mutex);
     cache[key] = serial;
     return serial;
@@ -189,9 +196,30 @@ Cc2Target cc2_target(PrintHost& host, const DynamicPrintConfig& config)
     return t;
 }
 
-// Fills in the serial number when ElegooLink did not know it. Network; not the UI thread.
+// In its default cloud mode the CC2 serves nothing on the local network: HTTP is off, and its MQTT
+// broker takes the access code but nothing answers there (as the SDK, which never uses the LAN path
+// for a printer in cloud mode). Discovery still answers and says so.
+const char* const CLOUD_MODE = "The printer is in cloud mode (LAN-only mode is off), in which it does not take uploads or "
+                               "commands over the local network. Turn on LAN-only mode in the printer's network settings "
+                               "to use it from AISlicer; that mode likely disconnects the printer from the Elegoo cloud and app";
+
+// True when discovery reports cloud mode; false when it reports LAN-only mode or does not answer
+// (firmware without discovery), and the request itself decides. Network; not the UI thread.
+bool in_cloud_mode(const Cc2Target& t)
+{
+    try {
+        return !cc2::discover(t.host).lan_only;
+    } catch (const ToolError&) {
+        return false;
+    }
+}
+
+// Refuses a printer in cloud mode, then fills in the serial number when ElegooLink did not know
+// it. Network; not the UI thread.
 void ensure_serial(Cc2Target& t)
 {
+    if (in_cloud_mode(t))
+        throw ToolError("PRECONDITION_FAILED", CLOUD_MODE);
     if (t.serial.empty())
         t.serial = cc2_serial(t.print_host, t.access_code);
 }
@@ -334,12 +362,17 @@ ToolDef test_tool()
         // number in the app config, which only the UI thread may touch; its request is made here instead.
         json out;
         if (cc2) {
-            try {
-                target.serial.clear();
-                ensure_serial(target);
-                out = {{"ok", true}, {"message", std::string(host->get_test_ok_msg().ToUTF8().data())}};
-            } catch (const ToolError& e) {
-                out = {{"ok", false}, {"message", e.what()}};
+            // The test checks the HTTP service uploads need. A printer in cloud mode has it off (the SDK
+            // never uses the LAN path then), so discovery answers first instead of an HTTP timeout.
+            if (in_cloud_mode(target)) {
+                out = {{"ok", false}, {"message", CLOUD_MODE}};
+            } else {
+                try {
+                    http_serial(target.print_host, target.access_code);
+                    out = {{"ok", true}, {"message", std::string(host->get_test_ok_msg().ToUTF8().data())}};
+                } catch (const ToolError& e) {
+                    out = {{"ok", false}, {"message", e.what()}};
+                }
             }
         } else {
             wxString       msg;

@@ -352,7 +352,8 @@ fn box_stl(x: f32, y: f32, z: f32) -> String {
 /// start the owner confirms on screen, of a 20 x 20 x 1 mm square in PLA with the printer's own
 /// profile. Runs only with `AISLICER_E2E_CC2=<printer address>` (and `AISLICER_E2E_CC2_CODE` when
 /// the printer has an access code other than the default), with the owner at the printer and the
-/// screen: nobody else answers the confirmation.
+/// screen: nobody else answers the confirmation. `AISLICER_E2E_CC2_READONLY=1` stops after
+/// printer.test and printer.slots, which only read from the printer.
 #[test]
 #[ignore = "drives the real printer; needs AISLICER_E2E_CC2 and the owner present"]
 fn m5_cc2_lan() {
@@ -384,13 +385,20 @@ fn m5_cc2_lan() {
     assert_eq!(cc2["canvas"], true, "{cc2}");
     assert_eq!(cc2["can_start"], true);
     let t = s.ok("printer_test", json!({"name": "E2E CC2"}));
+    println!("printer.test: {t}");
     assert_eq!(t["ok"], true, "{t}");
+    let slots = s.ok("printer_slots", json!({"name": "E2E CC2"}));
+    println!("printer.slots: {slots:#}");
+    // Read-only mode: nothing is uploaded or started.
+    if std::env::var("AISLICER_E2E_CC2_READONLY").is_ok_and(|v| v == "1") {
+        return;
+    }
 
     s.ok("model_import", json!({"paths": ["~/models/square.stl"]}));
     s.ok("slice_start", json!({}));
     s.ok("slice_wait", json!({}));
     let slots = s.ok("printer_slots", json!({"name": "E2E CC2"}));
-    println!("CANVAS: {slots:#}");
+    println!("CANVAS with the plate: {slots:#}");
 
     println!(">>> The owner confirms the print in AISlicer's dialog now (3 minutes).");
     let started = Instant::now();

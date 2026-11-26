@@ -177,12 +177,24 @@ fn files(addr: &str) -> Vec<String> {
 
 /// Waits until Klipper is ready, restarting its firmware first when the simulated MCU shut down
 /// (simulavr stops with "Timer too close" when the machine is busy; a real printer has no such step).
-fn klipper_ready(addr: &str) {
+/// When that does not help within a minute and the test runs the container, the container restarts.
+fn klipper_ready(addr: &str, own_container: bool) {
     let state = || http(addr, "GET", "/server/info").map(|v| v["result"]["klippy_state"].clone()).unwrap_or_default();
-    if state() != "ready" {
-        http(addr, "POST", "/printer/firmware_restart");
+    if state() == "ready" {
+        return;
     }
-    wait_until("Klipper ready", Duration::from_secs(120), || state() == "ready");
+    http(addr, "POST", "/printer/firmware_restart");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(60) {
+        if state() == "ready" {
+            return;
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    assert!(own_container, "Klipper is not ready: {}", state());
+    let out = Command::new("docker").args(["restart", CONTAINER]).output().expect("docker");
+    assert!(out.status.success(), "docker restart failed: {}", String::from_utf8_lossy(&out.stderr));
+    wait_until("Klipper ready after a container restart", Duration::from_secs(180), || state() == "ready");
 }
 
 fn print_stats(addr: &str) -> Value {
@@ -300,7 +312,7 @@ fn m5_printers() {
     assert_eq!(s.err("printer_start_print", json!({"name": "E2E Other", "remote_filename": "x.gcode"})), "PRECONDITION_FAILED");
 
     // printer.start_print accepted: Klipper starts the file.
-    klipper_ready(&addr);
+    klipper_ready(&addr, _container.is_some());
     let r = s.confirmation("printer_start_print", json!({"name": "E2E Printer", "remote_filename": "e2e_plain.gcode"}), ACCEPT);
     assert!(!r.is_error, "{}", r.body);
     assert_eq!(r.body["started"], true);
@@ -309,7 +321,7 @@ fn m5_printers() {
     wait_until("the print to stop", Duration::from_secs(60), || print_stats(&addr)["state"] != "printing");
 
     // start: true accepted: uploaded and started.
-    klipper_ready(&addr);
+    klipper_ready(&addr, _container.is_some());
     let r = s.confirmation("printer_upload", json!({"name": "E2E Printer", "filename": "e2e_started", "start": true}), ACCEPT);
     assert!(!r.is_error, "{}", r.body);
     let (st, _) = s.wait_upload(&r.body["job_id"]);

@@ -176,6 +176,16 @@ fn files(addr: &str) -> Vec<String> {
         .collect()
 }
 
+/// Waits until Klipper is ready, restarting its firmware first when the simulated MCU shut down
+/// (simulavr stops with "Timer too close" when the machine is busy; a real printer has no such step).
+fn klipper_ready(addr: &str) {
+    let state = || http(addr, "GET", "/server/info").map(|v| v["result"]["klippy_state"].clone()).unwrap_or_default();
+    if state() != "ready" {
+        http(addr, "POST", "/printer/firmware_restart");
+    }
+    wait_until("Klipper ready", Duration::from_secs(120), || state() == "ready");
+}
+
 fn print_stats(addr: &str) -> Value {
     http(addr, "GET", "/printer/objects/query?print_stats").unwrap()["result"]["status"]["print_stats"].clone()
 }
@@ -291,6 +301,7 @@ fn m5_printers() {
     assert_eq!(s.err("printer_start_print", json!({"name": "E2E Other", "remote_filename": "x.gcode"})), "PRECONDITION_FAILED");
 
     // printer.start_print accepted: Klipper starts the file.
+    klipper_ready(&addr);
     let r = s.confirmation("printer_start_print", json!({"name": "E2E Printer", "remote_filename": "e2e_plain.gcode"}), ACCEPT);
     assert!(!r.is_error, "{}", r.body);
     assert_eq!(r.body["started"], true);
@@ -299,6 +310,7 @@ fn m5_printers() {
     wait_until("the print to stop", Duration::from_secs(60), || print_stats(&addr)["state"] != "printing");
 
     // start: true accepted: uploaded and started.
+    klipper_ready(&addr);
     let r = s.confirmation("printer_upload", json!({"name": "E2E Printer", "filename": "e2e_started", "start": true}), ACCEPT);
     assert!(!r.is_error, "{}", r.body);
     let (st, _) = s.wait_upload(&r.body["job_id"]);

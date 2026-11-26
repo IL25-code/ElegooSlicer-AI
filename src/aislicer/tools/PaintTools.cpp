@@ -26,6 +26,7 @@
 #include <slic3r/GUI/GLCanvas3D.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
 #include <slic3r/GUI/GUI_ObjectList.hpp>
+#include <slic3r/GUI/Gizmos/GLGizmoCut.hpp>
 #include <slic3r/GUI/Gizmos/GLGizmosManager.hpp>
 #include <slic3r/GUI/PartPlate.hpp>
 #include <slic3r/GUI/Plater.hpp>
@@ -39,12 +40,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-namespace Slic3r::GUI {
-// Defined in GLGizmoCut.cpp without a header; the cut gizmo calls them around a cut (perform_cut).
-void update_object_cut_id(CutObjectBase& cut_id, ModelObjectCutAttributes attributes, const int dowels_count);
-void synchronize_model_after_cut(Model& model, const CutObjectBase& cut_id);
-} // namespace Slic3r::GUI
 
 namespace Slic3r::AISlicer {
 

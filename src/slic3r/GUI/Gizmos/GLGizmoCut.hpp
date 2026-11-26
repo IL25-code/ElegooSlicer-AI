@@ -407,6 +407,10 @@ private:
     void apply_cut_connectors(ModelObject* mo, const std::string& connector_name);
 };
 
+// AISlicer: model.cut calls these around a cut, as perform_cut does.
+void update_object_cut_id(CutObjectBase& cut_id, ModelObjectCutAttributes attributes, const int dowels_count);
+void synchronize_model_after_cut(Model& model, const CutObjectBase& cut_id);
+
 } // namespace GUI
 } // namespace Slic3r
 

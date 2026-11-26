@@ -318,7 +318,13 @@ fn m3_plates_output() {
         .clone();
     let started = mcp.ok("slice_start", json!({})).body;
     assert_eq!(mcp.ok("slice_wait", json!({"job_id": started["job_id"], "timeout_ms": 600000})).body["state"], "finished");
-    step(mcp, "model_delete_part", json!({"volume_id": modifier}));
+    // Not `step`: undo brings the part back but drops the plate's slice result, as in the GUI.
+    let labels = undo_labels(mcp);
+    let left = mcp.ok("model_delete_part", json!({"volume_id": modifier})).body;
+    assert!(!left["object"]["volumes"].as_array().unwrap().iter().any(|v| v["volume_id"] == modifier), "{left}");
+    let now = undo_labels(mcp);
+    assert_eq!(now.first(), Some(&json!("AI: model.delete_part")), "{now:?}");
+    assert_eq!(now.len(), labels.len() + 1, "{now:?}");
 
     let _ = fs::remove_dir_all(&gui_out);
 }

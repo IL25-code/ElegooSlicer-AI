@@ -1,16 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "SliceCompare.hpp"
 
+#include "Registry.hpp"
+
 #include <boost/filesystem/fstream.hpp>
+#include <boost/filesystem/file_status.hpp>
 #include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
+#include <boost/system/error_code.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <ios>
 #include <numeric>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Slic3r::AISlicer {
 
@@ -167,10 +177,16 @@ SliceSummary parse_gcode_summary(std::string_view head, std::string_view tail)
 
 SliceSummary read_gcode_summary(const boost::filesystem::path& path)
 {
+    boost::system::error_code ec;
+    const auto                status = boost::filesystem::status(path, ec);
+    if (!boost::filesystem::exists(status))
+        throw ToolError("NOT_FOUND", path.string() + " does not exist");
+    if (!boost::filesystem::is_regular_file(status))
+        throw ToolError("INVALID_ARGUMENT", path.string() + " is not a file");
     boost::filesystem::ifstream in(path, std::ios::binary);
-    if (!in)
+    const std::uintmax_t        size = boost::filesystem::file_size(path, ec);
+    if (!in || ec)
         throw ToolError("NOT_FOUND", "Cannot read " + path.string());
-    const std::uintmax_t size = boost::filesystem::file_size(path);
     auto                 read = [&](std::uintmax_t from, std::size_t count) {
         std::string buf(count, '\0');
         in.seekg(std::streamoff(from));
@@ -180,9 +196,15 @@ SliceSummary read_gcode_summary(const boost::filesystem::path& path)
         return buf;
     };
     const std::string head = read(0, std::size_t(std::min<std::uintmax_t>(size, GCODE_HEAD_BYTES)));
-    const std::uintmax_t tail_from = size > GCODE_TAIL_BYTES ? size - GCODE_TAIL_BYTES : 0;
-    const std::string    tail      = read(tail_from, std::size_t(size - tail_from));
-    SliceSummary         out       = parse_gcode_summary(head, tail);
+    std::string          tail;
+    for (const std::size_t want : {GCODE_TAIL_BYTES, GCODE_TAIL_MAX_BYTES}) {
+        const std::uintmax_t from = size > want ? size - want : 0;
+        tail                      = read(from, std::size_t(size - from));
+        // A config block longer than the first window (long custom G-code): read further back once.
+        if (from == 0 || tail.find("; CONFIG_BLOCK_START") != std::string::npos || tail.find("; CONFIG_BLOCK_END") == std::string::npos)
+            break;
+    }
+    SliceSummary out = parse_gcode_summary(head, tail);
     if (!out.time_s && !out.layers && out.settings.empty())
         throw ToolError("PRECONDITION_FAILED", path.string() + " has no slicing statistics or settings; export it with export.gcode");
     return out;

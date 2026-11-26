@@ -33,13 +33,16 @@ struct SliceSummary
 
 // The head and tail sizes read_gcode_summary reads; the blocks it needs are there.
 constexpr std::size_t GCODE_HEAD_BYTES = 64 * 1024;
-constexpr std::size_t GCODE_TAIL_BYTES = 1024 * 1024;
+constexpr std::size_t GCODE_TAIL_BYTES     = 1024 * 1024;
+constexpr std::size_t GCODE_TAIL_MAX_BYTES = 16 * 1024 * 1024; // when the config block starts before the first tail
 
 // Parses the head and the tail of a G-code file (overlapping or equal for a small file).
 SliceSummary parse_gcode_summary(std::string_view head, std::string_view tail);
 
-// Reads GCODE_HEAD_BYTES and GCODE_TAIL_BYTES of `path` and parses them. Throws ToolError
-// PRECONDITION_FAILED when the file has neither statistics nor settings (not an OrcaSlicer G-code file).
+// Reads GCODE_HEAD_BYTES and GCODE_TAIL_BYTES of `path` (up to GCODE_TAIL_MAX_BYTES when the config
+// block starts earlier) and parses them. Throws ToolError NOT_FOUND for a missing file,
+// INVALID_ARGUMENT for one that is no regular file, and PRECONDITION_FAILED when the file has
+// neither statistics nor settings (not an OrcaSlicer G-code file).
 SliceSummary read_gcode_summary(const boost::filesystem::path& path);
 
 // The settings compared when the caller names none: what changes time, material use and strength.

@@ -9,6 +9,7 @@
 #include "fuzz_utils.hpp"
 
 #include <boost/asio/error.hpp>
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 

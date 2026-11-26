@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "Registry.hpp"
@@ -9,6 +10,7 @@
 #include "test_utils.hpp"
 
 #include <boost/filesystem/fstream.hpp>
+#include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
 
 #include <cstddef>
@@ -133,4 +135,23 @@ TEST_CASE("Reading a G-code file takes only its head and tail", "[AISlicer][Slic
     }
     CHECK(error_code(other.path()) == "PRECONDITION_FAILED");
     CHECK(error_code(other.path().string() + ".missing") == "NOT_FOUND");
+
+    ScopedTemporaryDir folder;
+    boost::filesystem::create_directory(folder.path() / "x.gcode");
+    CHECK(error_code(folder.path() / "x.gcode") == "INVALID_ARGUMENT");
+}
+
+TEST_CASE("A config block longer than the first tail window is still read", "[AISlicer][SliceCompare]")
+{
+    ScopedTemporaryFile file(".gcode");
+    {
+        boost::filesystem::ofstream out(file.path(), std::ios::binary);
+        std::string                 text = tail("0.2", "15%", "27m 2s");
+        // Custom G-code longer than GCODE_TAIL_BYTES right after the block's start.
+        text.insert(text.find("; layer_height"), "; machine_end_gcode = " + std::string(GCODE_TAIL_BYTES + 1000, 'M') + "\n");
+        out << HEAD << text;
+    }
+    const SliceSummary s = read_gcode_summary(file.path());
+    CHECK(s.settings.at("layer_height") == "0.2");
+    CHECK(s.settings.at("machine_end_gcode").size() == GCODE_TAIL_BYTES + 1000);
 }

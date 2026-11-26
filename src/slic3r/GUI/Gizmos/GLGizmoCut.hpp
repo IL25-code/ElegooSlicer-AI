@@ -8,6 +8,7 @@
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/CutUtils.hpp"
+#include "libslic3r/ObjectID.hpp" // AISlicer: CutObjectBase in the cut helper declarations
 #include "imgui/imgui.h"
 #include "libslic3r/Point.hpp"
 #include "slic3r/GUI/MeshUtils.hpp"

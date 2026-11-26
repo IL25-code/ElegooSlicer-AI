@@ -3,9 +3,11 @@
 // connection (print_host), as the Connection dialog stores it. Uploads run on a thread of their own
 // through PrintHostJobQueue::upload_job, the same call the GUI's upload queue makes. Starting a
 // print always needs the person at the screen (confirm_with_human); nothing skips that.
+// An Elegoo Centauri Carbon 2 uploads through upstream's ElegooLink and starts over MQTT (Cc2Lan).
 #include "Tools.hpp"
 
 #include "../AutomationScope.hpp"
+#include "../Cc2Lan.hpp"
 #include "../Dispatcher.hpp"
 #include "../EventHub.hpp"
 #include "../PrinterLogic.hpp"
@@ -23,6 +25,7 @@
 #include <slic3r/GUI/Plater.hpp>
 #include <slic3r/GUI/format.hpp>
 #include <slic3r/Utils/ASCIIFolding.hpp>
+#include <slic3r/Utils/ElegooLink.hpp>
 #include <slic3r/Utils/Http.hpp>
 #include <slic3r/Utils/Moonraker.hpp>
 #include <slic3r/Utils/PrintHost.hpp>
@@ -34,6 +37,8 @@
 
 #include <wx/string.h>
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -53,6 +58,12 @@ struct Printer
     std::string        preset; // the system preset it inherits from, or its own name
     bool               selected = false;
     DynamicPrintConfig config;
+};
+
+// How AISlicer reaches a CC2 over MQTT.
+struct Cc2Target
+{
+    std::string host, serial, access_code;
 };
 
 // Every value of a printer's connection that must never reach a tool result or a log line.
@@ -101,12 +112,126 @@ std::unique_ptr<PrintHost> make_host(Printer& printer)
     return host;
 }
 
-bool can_start(const PrintHost& host) { return host.get_post_upload_actions().has(PrintHostPostUploadAction::StartPrint); }
+// ElegooLink's own test for a Centauri Carbon 2 (classify_printer_model in ElegooLink.cpp).
+bool is_cc2(const PrintHost& host, const DynamicPrintConfig& config)
+{
+    if (dynamic_cast<const ElegooLink*>(&host) == nullptr || !config.has("printer_model"))
+        return false;
+    std::string model = config.opt_string("printer_model");
+    while (!model.empty() && std::isspace(static_cast<unsigned char>(model.back())))
+        model.pop_back();
+    return model.rfind("Elegoo Centauri", 0) == 0 && model.back() == '2';
+}
+
+bool can_start(const PrintHost& host, const DynamicPrintConfig& config)
+{
+    return is_cc2(host, config) || host.get_post_upload_actions().has(PrintHostPostUploadAction::StartPrint);
+}
 // Hosts AISlicer can start an uploaded file on (printer.start_print).
-bool can_start_print(const PrintHost& host) { return dynamic_cast<const Moonraker*>(&host) != nullptr; }
+bool can_start_print(const PrintHost& host, const DynamicPrintConfig& config)
+{
+    return dynamic_cast<const Moonraker*>(&host) != nullptr || is_cc2(host, config);
+}
+
+// UI thread. The CC2's MQTT address, serial number and access code. The serial number comes from
+// ElegooLink's cache, filled by its connection test; the test runs here on the UI thread, as the
+// Connection dialog runs it, because it stores the number in the app config.
+Cc2Target cc2_target(PrintHost& host, const DynamicPrintConfig& config)
+{
+    Cc2Target t;
+    t.host = url_host(config.opt_string("print_host"));
+    // ElegooLink's default access code when none is set (ELEGOO_CC2_DEFAULT_TOKEN, ElegooLink.cpp).
+    t.access_code = config.opt_string("printhost_apikey").empty() ? "123456" : config.opt_string("printhost_apikey");
+    t.serial      = host.get_sn();
+    if (t.serial.empty()) {
+        wxString msg;
+        if (!host.test(msg))
+            throw ToolError("PRECONDITION_FAILED", scrub(std::string(host.get_test_failed_msg(msg).ToUTF8().data())));
+        t.serial = host.get_sn();
+    }
+    if (t.serial.empty())
+        throw ToolError("PRECONDITION_FAILED", "The printer did not report its serial number");
+    return t;
+}
+
+void check_cc2_result(const json& result, const std::string& what)
+{
+    const int code = result.value("error_code", -1);
+    if (code != 0)
+        throw ToolError("PRECONDITION_FAILED", what + ": " + cc2::error_text(code) + " (" + std::to_string(code) + ")", {{"error_code", code}});
+}
+
+// [{t, canvas_id, tray_id}] for the print, or null when no CANVAS is connected. Network; not the UI thread.
+json cc2_slot_map(const Cc2Target& target, const std::vector<cc2::FilamentUse>& uses, const json& given)
+{
+    cc2::Session session(target.host, target.serial, target.access_code);
+    const json   status = session.call(2005);
+    check_cc2_result(status, "Reading the CANVAS trays failed");
+    const std::vector<cc2::Tray> trays = cc2::parse_trays(status);
+    if (trays.empty()) {
+        if (given.is_array() && !given.empty())
+            throw ToolError("INVALID_ARGUMENT", "slot_map was given but no CANVAS is connected");
+        return json();
+    }
+    return given.is_array() ? cc2::check_slot_map(given, uses, trays) : cc2::auto_slot_map(uses, trays);
+}
+
+// Sends the start; returns an error text, empty when the printer started. Network.
+std::string cc2_start(const Cc2Target& target, const std::string& file, bool smooth_plate, const json& slot_map)
+{
+    try {
+        cc2::Session session(target.host, target.serial, target.access_code);
+        const json   r    = session.call(1020, cc2::start_params(file, "local", smooth_plate, slot_map));
+        const int    code = r.value("error_code", -1);
+        // 1026 (bed mesh missing) is a warning: the panel treats the print as started.
+        if (code == 0 || code == 1026)
+            return {};
+        return cc2::error_text(code) + " (" + std::to_string(code) + ")";
+    } catch (const ToolError& e) {
+        return e.what();
+    }
+}
+
+// The filament slot map as the agent sees it: 1-based project filaments.
+json slot_map_out(const json& map)
+{
+    if (map.is_null())
+        return map;
+    json out = json::array();
+    for (const json& e : map)
+        out.push_back({{"filament", e["t"].get<int>() + 1}, {"canvas_id", e["canvas_id"]}, {"tray_id", e["tray_id"]}});
+    return out;
+}
+
+// UI thread. The filaments plate `slice` (slice.result) uses, with the project's colours and types.
+std::vector<cc2::FilamentUse> plate_uses(const json& slice)
+{
+    const DynamicPrintConfig cfg    = GUI::wxGetApp().preset_bundle->full_config();
+    const auto*              colors = cfg.option<ConfigOptionStrings>("filament_colour");
+    const auto*              types  = cfg.option<ConfigOptionStrings>("filament_type");
+    std::vector<cc2::FilamentUse> uses;
+    for (const json& f : slice.value("filament", json::array())) {
+        const int t = f["slot"].get<int>() - 1;
+        uses.push_back({t, colors ? cc2::normalize_color(colors->get_at(size_t(t))) : "", types ? types->get_at(size_t(t)) : ""});
+    }
+    return uses;
+}
 
 json name_property() { return {{"type", "string"}, {"minLength", 1}, {"maxLength", 1024}}; }
 json job_id_property() { return {{"type", "integer"}, {"minimum", 1}}; }
+json slot_map_property()
+{
+    return {{"type", "array"},
+            {"maxItems", 32},
+            {"items",
+             {{"type", "object"},
+              {"required", {"filament", "canvas_id", "tray_id"}},
+              {"properties",
+               {{"filament", {{"type", "integer"}, {"minimum", 1}, {"maximum", 32}}},
+                {"canvas_id", {{"type", "integer"}, {"minimum", 0}, {"maximum", 15}}},
+                {"tray_id", {{"type", "integer"}, {"minimum", 0}, {"maximum", 15}}}}},
+              {"additionalProperties", false}}}};
+}
 
 ToolDef list_tool()
 {
@@ -129,8 +254,9 @@ ToolDef list_tool()
                                     {"host_type", printer.config.option("host_type")->serialize()},
                                     {"host_url_redacted", redact_url(printer.config.opt_string("print_host"))},
                                     {"can_upload", host != nullptr},
-                                    {"can_start", host != nullptr && can_start(*host)},
-                                    {"can_start_print", host != nullptr && can_start_print(*host)}});
+                                    {"can_start", host != nullptr && can_start(*host, printer.config)},
+                                    {"can_start_print", host != nullptr && can_start_print(*host, printer.config)},
+                                    {"canvas", host != nullptr && is_cc2(*host, printer.config)}});
                 }
                 return json{{"printers", list}};
             },
@@ -150,37 +276,59 @@ ToolDef test_tool()
     t.input_schema = {{"type", "object"}, {"required", {"name"}}, {"properties", {{"name", name_property()}}}, {"additionalProperties", false}};
     t.run          = [](const json& args, CallContext& ctx) {
         std::shared_ptr<PrintHost> host;
+        json                       out;
         run_on_ui(
             [&] {
                 Printer printer = find_printer(args["name"]);
                 host            = make_host(printer);
+                if (dynamic_cast<ElegooLink*>(host.get()) != nullptr) {
+                    // ElegooLink's test stores the serial number in the app config: UI thread only.
+                    wxString   msg;
+                    const bool ok = host->test(msg);
+                    out = {{"ok", ok}, {"message", std::string((ok ? host->get_test_ok_msg() : host->get_test_failed_msg(msg)).ToUTF8().data())}};
+                }
                 return json();
             },
             ctx);
-        // Network calls stay off the UI thread.
-        wxString       msg;
-        const bool     ok   = host->test(msg);
-        const wxString text = ok ? host->get_test_ok_msg() : host->get_test_failed_msg(msg);
-        ToolResult     r;
-        r.content = scrub(json{{"ok", ok}, {"message", std::string(text.ToUTF8().data())}});
+        if (out.is_null()) { // network calls stay off the UI thread
+            wxString       msg;
+            const bool     ok   = host->test(msg);
+            const wxString text = ok ? host->get_test_ok_msg() : host->get_test_failed_msg(msg);
+            out = {{"ok", ok}, {"message", std::string(text.ToUTF8().data())}};
+        }
+        ToolResult r;
+        r.content = scrub(std::move(out));
         return r;
     };
     return t;
 }
 
-// What the person is asked before a print starts; `slice` is the plate's slice.result, or null for
-// a file already on the printer.
-wxString start_question(const std::string& printer, const std::string& file, const json& slice)
+// What the person is asked before a print starts. `slice` is the plate's slice.result, or null for
+// a file already on the printer; `uses` and `slot_map` describe the CANVAS mapping, if any.
+wxString start_question(const std::string& printer, const std::string& file, const json& slice, const std::vector<cc2::FilamentUse>& uses = {},
+                        const json& slot_map = json())
 {
+    wxString q;
     if (slice.is_null())
         // TRN %1% is a file name already on the printer, %2% the printer's name.
-        return GUI::format_wxstr(_L("An AI agent wants to print the file \"%1%\" that is already on the printer \"%2%\".\n\n"
-                                    "Make sure the build plate is empty and ready. Start the print?"),
-                                 file, printer);
-    // TRN %1% printer name, %2% file name, %3% print time (for example 1h5m), %4% filament weight in whole grams.
-    return GUI::format_wxstr(_L("An AI agent wants to start a print on the printer \"%1%\".\n\nFile: %2%\nEstimated time: %3%\n"
-                                "Filament: %4% g\n\nMake sure the build plate is empty and ready. Start the print?"),
-                             printer, file, get_time_dhms(slice.value("time_s", 0.f)), std::lround(slice.value("total_weight_g", 0.)));
+        q = GUI::format_wxstr(_L("An AI agent wants to print the file \"%1%\" that is already on the printer \"%2%\"."), file, printer);
+    else
+        // TRN %1% printer name, %2% file name, %3% print time (for example 1h5m), %4% filament weight in whole grams.
+        q = GUI::format_wxstr(_L("An AI agent wants to start a print on the printer \"%1%\".\n\nFile: %2%\nEstimated time: %3%\nFilament: %4% g"),
+                              printer, file, get_time_dhms(slice.value("time_s", 0.f)), std::lround(slice.value("total_weight_g", 0.)));
+    if (slot_map.is_array()) {
+        q += "\n";
+        for (const json& e : slot_map) {
+            const int t   = e["t"].get<int>();
+            auto      use = std::find_if(uses.begin(), uses.end(), [t](const cc2::FilamentUse& u) { return u.t == t; });
+            // TRN A line of the CANVAS mapping: %1% project filament number, %2% its type and colour,
+            // %3% CANVAS unit number, %4% tray number on that unit.
+            q += "\n" + GUI::format_wxstr(_L("Filament %1% (%2%) from CANVAS %3%, tray %4%"), t + 1,
+                                          use != uses.end() ? use->type + " " + use->color : std::string(), e["canvas_id"].get<int>() + 1,
+                                          e["tray_id"].get<int>() + 1);
+        }
+    }
+    return q + "\n\n" + _L("Make sure the build plate is empty and ready. Start the print?");
 }
 
 ToolDef upload_tool()
@@ -192,7 +340,9 @@ ToolDef upload_tool()
                     "id at once; follow it with printer.upload_status. start: true starts the print after the upload, "
                     "only if the person at the screen agrees in a dialog: a refusal, or no answer before the timeout, "
                     "returns CONFIRMATION_DECLINED and the file is uploaded without starting. filename defaults to the "
-                    "name Export G-code suggests.";
+                    "name Export G-code suggests. On a printer with a CANVAS (printer.list canvas: true), slot_map picks "
+                    "the tray for each filament the plate uses; without it AISlicer matches trays by type and colour "
+                    "(see printer.slots).";
     t.read_only    = false;
     t.idempotent   = false;
     t.input_schema = {{"type", "object"},
@@ -204,15 +354,21 @@ ToolDef upload_tool()
                         {"group", {{"type", "string"}, {"maxLength", 255}}},
                         {"storage", {{"type", "string"}, {"maxLength", 255}}},
                         {"start", {{"type", "boolean"}, {"default", false}}},
+                        {"slot_map", slot_map_property()},
                         {"timeout_ms", timeout_property()}}},
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
         auto                            job        = std::make_shared<PrintHostJob>();
-        std::string                     printer_name;
-        bool                            confirmed  = false;
+        std::string                     printer_name, name;
+        bool                            confirmed = false, cc2 = false, smooth = false;
+        Cc2Target                       target;
+        std::vector<cc2::FilamentUse>   uses;
+        json                            slice, slot_map;
+        int                             index      = 0;
         std::uint64_t                   export_id  = 0;
         const bool                      want_start = args.value("start", false);
         const std::chrono::milliseconds timeout    = timeout_of(args, std::chrono::minutes(3));
+        const auto                      deadline   = std::chrono::steady_clock::now() + timeout;
         const boost::filesystem::path   tmp_dir =
             boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("aislicer-upload-%%%%-%%%%-%%%%");
         Slic3r::ScopeGuard cleanup([&] {
@@ -221,6 +377,7 @@ ToolDef upload_tool()
                 boost::filesystem::remove_all(tmp_dir, ec);
             }
         });
+        // The checks; on a CC2 the serial number too.
         run_on_ui(
             [&] {
                 GUI::Plater& p       = plater();
@@ -230,36 +387,60 @@ ToolDef upload_tool()
                                                            "selected one. Select it with presets.select and slice again");
                 printer_name   = printer.name;
                 job->printhost = make_host(printer);
-                if (want_start && !can_start(*job->printhost))
+                cc2            = is_cc2(*job->printhost, printer.config);
+                if (want_start && !can_start(*job->printhost, printer.config))
                     throw ToolError("PRECONDITION_FAILED", "AISlicer cannot start prints on \"" + printer.name + "\" after an upload");
-                if (job_status(JobKind::Export).running() || p.is_export_gcode_scheduled())
-                    throw ToolError("BUSY", "A G-code export is running");
-                if (job_status(JobKind::Slice).running() || p.background_process().running())
-                    throw ToolError("BUSY", "Slicing is running; wait for it with slice.wait");
-                const int index = use_plate(p, args);
+                if (args.contains("slot_map") && !cc2)
+                    throw ToolError("INVALID_ARGUMENT", "slot_map applies to printers with a CANVAS only");
+                index = use_plate(p, args);
                 if (!p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
                     throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start first");
+                slice = slice_result(p, index);
 
-                PrintHostUpload&  upload    = job->upload_data;
+                PrintHostUpload& upload     = job->upload_data;
                 upload.use_3mf              = printer.config.has("use_3mf") && printer.config.opt_bool("use_3mf");
                 const std::string extension = upload.use_3mf ? ".gcode.3mf" : ".gcode";
-                std::string       name      = args.value("filename", "");
+                name                        = args.value("filename", "");
                 if (name.empty()) // the name Export G-code suggests (Plater::send_gcode_legacy)
                     name = boost::filesystem::path(fold_utf8_to_ascii(p.background_process().output_filepath_for_project(
                                                        boost::filesystem::path(p.get_project_filename(".3mf").ToUTF8().data()))))
                                .filename()
                                .string();
-                name                = remote_filename(name, extension);
-                upload.upload_path  = name;
-                upload.group        = args.value("group", "");
-                upload.storage      = args.value("storage", "");
+                name               = remote_filename(name, extension);
+                upload.upload_path = name;
+                upload.group       = args.value("group", "");
+                upload.storage     = args.value("storage", "");
                 if (upload.use_3mf)
                     upload.extended_info["plateindex"] = std::to_string(index + 1);
-                if (want_start)
-                    confirmed = confirm_with_human(_L("Confirm AI agent print"), start_question(printer.name, name, slice_result(p, index)),
-                                                   confirm_timeout(args, timeout));
-                upload.post_action = want_start && confirmed ? PrintHostPostUploadAction::StartPrint : PrintHostPostUploadAction::None;
-
+                if (cc2 && want_start) {
+                    target = cc2_target(*job->printhost, printer.config);
+                    uses   = plate_uses(slice);
+                    smooth = p.get_partplate_list().get_curr_plate()->get_bed_type(true) != btPTE;
+                }
+                return json();
+            },
+            ctx);
+        // The CANVAS mapping, before the person is asked, so the dialog can show it.
+        if (cc2 && want_start)
+            slot_map = cc2_slot_map(target, uses, args.value("slot_map", json()));
+        // The question, then the G-code.
+        run_on_ui(
+            [&] {
+                GUI::Plater& p = plater();
+                if (job_status(JobKind::Export).running() || p.is_export_gcode_scheduled())
+                    throw ToolError("BUSY", "A G-code export is running");
+                if (job_status(JobKind::Slice).running() || p.background_process().running())
+                    throw ToolError("BUSY", "Slicing is running; wait for it with slice.wait");
+                if (use_plate(p, {{"plate", index}}) != index || !p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
+                    throw ToolError("CONFLICT", "Plate " + std::to_string(index) + " changed meanwhile; slice it again");
+                if (want_start) {
+                    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+                    confirmed       = confirm_with_human(_L("Confirm AI agent print"), start_question(printer_name, name, slice, uses, slot_map),
+                                                         confirm_timeout({{"timeout_ms", std::max<long long>(left.count(), 1000)}}, timeout));
+                }
+                PrintHostUpload& upload = job->upload_data;
+                // A CC2 starts over MQTT after the upload; its upload ignores the post action.
+                upload.post_action = want_start && confirmed && !cc2 ? PrintHostPostUploadAction::StartPrint : PrintHostPostUploadAction::None;
                 boost::filesystem::create_directories(tmp_dir);
                 upload.source_path = tmp_dir / name;
                 AutomationScope scope(ctx);
@@ -282,9 +463,9 @@ ToolDef upload_tool()
                 throw ToolError(s.state == "cancelled" ? "CANCELLED" : "INTERNAL", s.error.empty() ? "Writing the G-code failed" : s.error, s.to_json());
         }
 
-        const bool          start = job->upload_data.post_action == PrintHostPostUploadAction::StartPrint;
-        const std::uint64_t id    = upload_jobs().add(printer_name, job->upload_data.upload_path.string(), start);
-        upload_jobs().run([id, job, tmp_dir, start] {
+        const bool          start = want_start && confirmed;
+        const std::uint64_t id    = upload_jobs().add(printer_name, name, start);
+        upload_jobs().run([id, job, tmp_dir, start, cc2, target, name, smooth, slot_map] {
             upload_jobs().set_state(id, "uploading");
             std::string error;
             bool        ok = false;
@@ -306,7 +487,15 @@ ToolDef upload_tool()
                 upload_jobs().finish(id, "cancelled", "Cancelled");
             else if (!ok)
                 upload_jobs().finish(id, "error", scrub(error.empty() ? std::string("The upload failed") : error));
-            else {
+            else if (start && cc2) {
+                upload_jobs().set_state(id, "starting");
+                const std::string why = cc2_start(target, name, smooth, slot_map);
+                if (why.empty()) {
+                    upload_jobs().set_started(id);
+                    upload_jobs().finish(id, "finished");
+                } else
+                    upload_jobs().finish(id, "error", scrub("The file is uploaded, but the printer did not start it: " + why));
+            } else {
                 if (start)
                     upload_jobs().set_started(id);
                 upload_jobs().finish(id, "finished");
@@ -319,6 +508,8 @@ ToolDef upload_tool()
                             {{"job_id", id}});
         ToolResult r;
         r.content = {{"job_id", id}};
+        if (!slot_map.is_null())
+            r.content["slot_map"] = slot_map_out(slot_map);
         return r;
     };
     return t;
@@ -363,7 +554,8 @@ ToolDef start_print_tool()
     t.title       = "Start print";
     t.description = "Start printing a file that is already on the printer, only if the person at the screen agrees in a "
                     "dialog; a refusal, or no answer before the timeout, returns CONFIRMATION_DECLINED. remote_filename "
-                    "is the name printer.upload_status reported (relative to the printer's G-code folder).";
+                    "is the name printer.upload_status reported (relative to the printer's G-code folder). On a printer "
+                    "with a CANVAS, slot_map and plate_type apply as in printer.upload.";
     t.read_only    = false;
     t.destructive  = true;
     t.idempotent   = false;
@@ -372,6 +564,8 @@ ToolDef start_print_tool()
                       {"properties",
                        {{"name", name_property()},
                         {"remote_filename", {{"type", "string"}, {"minLength", 1}, {"maxLength", 1024}}},
+                        {"slot_map", slot_map_property()},
+                        {"plate_type", {{"enum", {"textured", "smooth"}}, {"default", "textured"}}},
                         {"timeout_ms", timeout_property()}}},
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
@@ -379,30 +573,117 @@ ToolDef start_print_tool()
         for (const unsigned char c : file)
             if (c < 0x20 || c == 0x7f)
                 throw ToolError("INVALID_ARGUMENT", "remote_filename must not contain control characters");
-        std::shared_ptr<PrintHost> host;
-        bool                       confirmed = false;
+        const std::chrono::milliseconds timeout  = timeout_of(args, std::chrono::minutes(3));
+        const auto                      deadline = std::chrono::steady_clock::now() + timeout;
+        std::shared_ptr<PrintHost>      host;
+        std::string                     printer_name;
+        bool                            cc2 = false;
+        Cc2Target                       target;
         run_on_ui(
             [&] {
                 Printer printer = find_printer(args["name"]);
+                printer_name    = printer.name;
                 host            = make_host(printer);
-                if (!can_start_print(*host))
+                cc2             = is_cc2(*host, printer.config);
+                if (!can_start_print(*host, printer.config))
                     throw ToolError("PRECONDITION_FAILED", "AISlicer cannot start a file already on \"" + printer.name + "\" (connection type " +
                                                                printer.config.option("host_type")->serialize() + ")");
-                confirmed = confirm_with_human(_L("Confirm AI agent print"), start_question(printer.name, file, json()),
-                                               confirm_timeout(args, std::chrono::minutes(3)));
+                if (args.contains("slot_map") && !cc2)
+                    throw ToolError("INVALID_ARGUMENT", "slot_map applies to printers with a CANVAS only");
+                if (cc2)
+                    target = cc2_target(*host, printer.config);
+                return json();
+            },
+            ctx);
+        std::vector<cc2::FilamentUse> uses;
+        json                          slot_map;
+        if (cc2) {
+            {
+                cc2::Session session(target.host, target.serial, target.access_code);
+                const json   detail = session.call(1046, {{"storage_media", "local"}, {"filename", file}});
+                if (detail.value("error_code", -1) == 1021)
+                    throw ToolError("NOT_FOUND", "\"" + file + "\" is not on the printer");
+                check_cc2_result(detail, "Reading the file's details failed");
+                uses = cc2::parse_color_map(detail);
+            }
+            slot_map = cc2_slot_map(target, uses, args.value("slot_map", json()));
+        }
+        bool confirmed = false;
+        run_on_ui(
+            [&] {
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+                confirmed       = confirm_with_human(_L("Confirm AI agent print"), start_question(printer_name, file, json(), uses, slot_map),
+                                                     confirm_timeout({{"timeout_ms", std::max<long long>(left.count(), 1000)}}, timeout));
                 return json();
             },
             ctx);
         if (!confirmed)
             throw ToolError("CONFIRMATION_DECLINED", "The person at the screen did not agree to start the print");
-        wxString error;
-        bool     ok = false;
-        if (const auto* moonraker = dynamic_cast<const Moonraker*>(host.get()))
-            ok = moonraker->start_print(error, file);
-        if (!ok)
-            throw ToolError("INTERNAL", scrub(error.empty() ? std::string("The printer did not start the print") : std::string(error.ToUTF8().data())));
+        std::string why;
+        if (cc2)
+            why = cc2_start(target, file, args.value("plate_type", "textured") == "smooth", slot_map);
+        else if (const auto* moonraker = dynamic_cast<const Moonraker*>(host.get())) {
+            wxString error;
+            if (!moonraker->start_print(error, file))
+                why = error.empty() ? std::string("The printer did not start the print") : std::string(error.ToUTF8().data());
+        }
+        if (!why.empty())
+            throw ToolError("INTERNAL", scrub("The printer did not start the print: " + why));
         ToolResult r;
         r.content = {{"started", true}};
+        if (!slot_map.is_null())
+            r.content["slot_map"] = slot_map_out(slot_map);
+        return r;
+    };
+    return t;
+}
+
+ToolDef slots_tool()
+{
+    ToolDef t;
+    t.name        = "printer.slots";
+    t.title       = "Printer filament slots";
+    t.description = "The CANVAS trays of a printer that has one (printer.list canvas: true): unit, tray, state, filament "
+                    "type, name and colour. For the selected printer with a sliced current plate, also the slot_map "
+                    "AISlicer would use for it (proposed_slot_map), or the filaments no tray matches.";
+    t.input_schema = {{"type", "object"}, {"required", {"name"}}, {"properties", {{"name", name_property()}}}, {"additionalProperties", false}};
+    t.run          = [](const json& args, CallContext& ctx) {
+        Cc2Target                     target;
+        std::vector<cc2::FilamentUse> uses;
+        bool                          have_plate = false;
+        json                          plate;
+        run_on_ui(
+            [&] {
+                Printer                    printer = find_printer(args["name"]);
+                std::unique_ptr<PrintHost> host    = make_host(printer);
+                if (!is_cc2(*host, printer.config))
+                    throw ToolError("PRECONDITION_FAILED", "\"" + printer.name + "\" has no CANVAS");
+                target           = cc2_target(*host, printer.config);
+                GUI::Plater& p   = plater();
+                const int    idx = p.get_partplate_list().get_curr_plate_index();
+                if (printer.selected && p.get_partplate_list().get_curr_plate()->is_slice_result_valid()) {
+                    have_plate = true;
+                    plate      = idx;
+                    uses       = plate_uses(slice_result(p, idx));
+                }
+                return json();
+            },
+            ctx);
+        cc2::Session session(target.host, target.serial, target.access_code);
+        const json   status = session.call(2005);
+        check_cc2_result(status, "Reading the CANVAS trays failed");
+        const std::vector<cc2::Tray> trays = cc2::parse_trays(status);
+        ToolResult                   r;
+        r.content = {{"canvas_connected", !trays.empty()}, {"trays", cc2::trays_to_json(trays)}};
+        if (have_plate && !trays.empty()) {
+            r.content["plate"] = plate;
+            try {
+                r.content["proposed_slot_map"] = slot_map_out(cc2::auto_slot_map(uses, trays));
+            } catch (const ToolError& e) {
+                r.content["unmatched_filaments"] = e.details().value("unmatched_filaments", json::array());
+            }
+        }
+        r.content = scrub(std::move(r.content));
         return r;
     };
     return t;
@@ -424,6 +705,7 @@ void register_printer_tools(Registry& registry)
     registry.add(upload_status_tool());
     registry.add(cancel_upload_tool());
     registry.add(start_print_tool());
+    registry.add(slots_tool());
 }
 
 } // namespace Slic3r::AISlicer

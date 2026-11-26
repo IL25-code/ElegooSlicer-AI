@@ -35,7 +35,7 @@ std::string error_code(const std::function<void()>& fn)
 
 } // namespace
 
-TEST_CASE("redact_url removes credentials and query values", "[PrinterLogic]")
+TEST_CASE("redact_url removes credentials and query values", "[AISlicer][PrinterLogic]")
 {
     CHECK(redact_url("http://user:pa55word@10.0.0.5:7125/api?apikey=abcd1234&x") == "http://***@10.0.0.5:7125/api?apikey=***&x");
     CHECK(redact_url("192.168.1.2") == "192.168.1.2");
@@ -45,7 +45,14 @@ TEST_CASE("redact_url removes credentials and query values", "[PrinterLogic]")
     CHECK(redact_url("http://host/files/a@b.gcode") == "http://host/files/a@b.gcode");
 }
 
-TEST_CASE("scrub replaces every known secret in text and JSON", "[PrinterLogic]")
+TEST_CASE("url_host takes the host out of a print_host value", "[AISlicer][PrinterLogic]")
+{
+    CHECK(url_host("192.168.1.2") == "192.168.1.2");
+    CHECK(url_host("http://user:pw@printer.local:80/path?x=1") == "printer.local");
+    CHECK(url_host("http://[fe80::1]:7125") == "fe80::1");
+}
+
+TEST_CASE("scrub replaces every known secret in text and JSON", "[AISlicer][PrinterLogic]")
 {
     add_secret("K3y-unit-test-0001");
     add_url_secrets("http://unituser:Unit-Pass-77@host:80/?token=Unit-Query-55");
@@ -57,7 +64,7 @@ TEST_CASE("scrub replaces every known secret in text and JSON", "[PrinterLogic]"
     CHECK(scrubbed == json{{"a", {"x ***", 3}}, {"b", {{"c", "***"}}}});
 }
 
-TEST_CASE("The log scrubber writes log lines without secrets", "[PrinterLogic]")
+TEST_CASE("The log scrubber writes log lines without secrets", "[AISlicer][PrinterLogic]")
 {
     const boost::filesystem::path dir = boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("aislicer-log-%%%%-%%%%");
     boost::filesystem::create_directories(dir);
@@ -80,7 +87,7 @@ TEST_CASE("The log scrubber writes log lines without secrets", "[PrinterLogic]")
     Slic3r::set_data_dir(old_data_dir);
 }
 
-TEST_CASE("remote_filename accepts plain names and adds the extension", "[PrinterLogic]")
+TEST_CASE("remote_filename accepts plain names and adds the extension", "[AISlicer][PrinterLogic]")
 {
     CHECK(remote_filename("cube", ".gcode") == "cube.gcode");
     CHECK(remote_filename("Cube.GCODE", ".gcode") == "Cube.GCODE");
@@ -92,7 +99,7 @@ TEST_CASE("remote_filename accepts plain names and adds the extension", "[Printe
     CHECK(error_code([] { remote_filename(std::string(250, 'a'), ".gcode"); }) == "INVALID_ARGUMENT");
 }
 
-TEST_CASE("An upload job moves from queued to finished and ignores later changes", "[PrinterLogic]")
+TEST_CASE("An upload job moves from queued to finished and ignores later changes", "[AISlicer][PrinterLogic]")
 {
     UploadJobs          jobs;
     const std::uint64_t id = jobs.add("P", "cube.gcode", true);
@@ -115,7 +122,7 @@ TEST_CASE("An upload job moves from queued to finished and ignores later changes
     CHECK(error_code([&] { jobs.status(id + 1); }) == "NOT_FOUND");
 }
 
-TEST_CASE("Cancelling an upload job stops it", "[PrinterLogic]")
+TEST_CASE("Cancelling an upload job stops it", "[AISlicer][PrinterLogic]")
 {
     UploadJobs          jobs;
     const std::uint64_t queued = jobs.add("P", "a.gcode", false);
@@ -132,7 +139,7 @@ TEST_CASE("Cancelling an upload job stops it", "[PrinterLogic]")
     CHECK(error_code([&] { jobs.cancel(starting); }) == "CONFLICT");
 }
 
-TEST_CASE("At most max_active upload jobs run at once", "[PrinterLogic]")
+TEST_CASE("At most max_active upload jobs run at once", "[AISlicer][PrinterLogic]")
 {
     UploadJobs jobs;
     for (int i = 0; i < UploadJobs::max_active; ++i)
@@ -142,7 +149,7 @@ TEST_CASE("At most max_active upload jobs run at once", "[PrinterLogic]")
     CHECK(jobs.add("P", "f.gcode", false) == UploadJobs::max_active + 1);
 }
 
-TEST_CASE("Upload job threads run and shutdown cancels and joins them", "[PrinterLogic]")
+TEST_CASE("Upload job threads run and shutdown cancels and joins them", "[AISlicer][PrinterLogic]")
 {
     UploadJobs          jobs;
     const std::uint64_t id = jobs.add("P", "f.gcode", false);

@@ -2,6 +2,7 @@
 # Unit tests for the AISlicer MCP core that need no GUI (src/aislicer/CMakeLists.txt, aislicer_core).
 get_filename_component(_TEST_NAME ${CMAKE_CURRENT_LIST_DIR} NAME)
 add_executable(${_TEST_NAME}_tests
+    test_cc2_lan.cpp
     test_gizmo_logic.cpp
     test_path_policy.cpp
     test_plate_settings.cpp

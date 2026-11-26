@@ -100,6 +100,14 @@ std::string redact_url(const std::string& url)
     return out + u.fragment;
 }
 
+std::string url_host(const std::string& url)
+{
+    const std::string host = split_url(url).host_and_path;
+    if (!host.empty() && host[0] == '[') // [IPv6]:port
+        return host.substr(1, host.find(']') - 1);
+    return host.substr(0, host.find_first_of(":/"));
+}
+
 void add_secret(const std::string& secret)
 {
     if (secret.size() < 4)

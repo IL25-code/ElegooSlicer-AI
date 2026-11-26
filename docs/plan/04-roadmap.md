@@ -143,9 +143,9 @@ CC2 work:
 - `printer.upload` wraps the existing ElegooLink upload (HTTP, token from the printer's settings).
 - `printer.start_print` has no C++ implementation upstream for the CC2: the bundled panel
   (`resources/web/elegoolink/lan_service_web/`) starts prints and maps CANVAS slots over the
-  printer's MQTT. A spike reads that panel's start command and decides between calling it from C++
-  in `src/aislicer/` and driving the panel. The filament slot mapping (CANVAS) is part of the
-  start call.
+  printer's MQTT. The spike read that command; AISlicer sends it from C++ (`src/aislicer/Cc2Lan.*`,
+  DECISIONS.md #22) with the filament slot mapping (CANVAS) in the start call, and `printer.slots`
+  reads the trays.
 - Acceptance for the CC2 runs against the real printer with the owner present, using a small test
   print. There is no simulator.
 
@@ -163,8 +163,9 @@ CC2 over the Elegoo cloud (preferred by the owner; DECISIONS.md #7):
 - The SDK supports one cloud (WAN) client session per account at a time. Logging in from AISlicer
   may sign out ElegooSlicer or the Elegoo Matrix phone app. Check this first with the owner, before
   building the rest.
-- Order: LAN through the same SDK first, because it shares upload and start code with the cloud
-  path and works without an account. Cloud follows in the same milestone.
+- Order: LAN first, because it works without an account. The spike found that the SDK's LAN and
+  cloud code are separate, so the LAN path does not use the SDK (DECISIONS.md #22). Cloud follows
+  in the same milestone.
 
 Acceptance:
 - Upload to a Moonraker instance (a local Moonraker in Docker with a virtual Klipper, or your

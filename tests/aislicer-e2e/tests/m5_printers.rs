@@ -314,3 +314,82 @@ fn m5_printers() {
     // The failed test of E2E Other logged its URL, scrubbed.
     assert!(logs.contains("***:***@127.0.0.1:9"), "E2E Other's test left no scrubbed log line");
 }
+
+/// An ASCII STL box of `x` x `y` x `z` mm.
+fn box_stl(x: f32, y: f32, z: f32) -> String {
+    let v = |i: usize| [if i & 1 != 0 { x } else { 0. }, if i & 2 != 0 { y } else { 0. }, if i & 4 != 0 { z } else { 0. }];
+    // Two triangles per face, wound outwards.
+    let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    let mut out = String::from("solid box\n");
+    for f in faces {
+        for tri in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]] {
+            out += "facet normal 0 0 0\nouter loop\n";
+            for i in tri {
+                let p = v(i);
+                out += &format!("vertex {} {} {}\n", p[0], p[1], p[2]);
+            }
+            out += "endloop\nendfacet\n";
+        }
+    }
+    out + "endsolid box\n"
+}
+
+/// The owner's Elegoo Centauri Carbon 2 over the local network: test, CANVAS trays, upload and a
+/// start the owner confirms on screen, of a 20 x 20 x 1 mm square in PLA with the printer's own
+/// profile. Runs only with `AISLICER_E2E_CC2=<printer address>` (and `AISLICER_E2E_CC2_CODE` when
+/// the printer has an access code other than the default), with the owner at the printer and the
+/// screen: nobody else answers the confirmation.
+#[test]
+#[ignore = "drives the real printer; needs AISLICER_E2E_CC2 and the owner present"]
+fn m5_cc2_lan() {
+    let Ok(addr) = std::env::var("AISLICER_E2E_CC2") else {
+        println!("AISLICER_E2E_CC2 is not set; skipped");
+        return;
+    };
+    let code = std::env::var("AISLICER_E2E_CC2_CODE").unwrap_or_default();
+    let mut machine = json!({"type": "machine", "name": "E2E CC2", "from": "User", "inherits": "Elegoo Centauri Carbon 2 0.4 nozzle",
+                             "version": "2.6.0.0", "host_type": "elegoolink", "print_host": addr});
+    if !code.is_empty() {
+        machine["printhost_apikey"] = json!(code);
+    }
+    let process = "0.20mm Standard @Elegoo CC2 0.4 nozzle";
+    let filament = "Elegoo PLA @ECC2";
+    let conf = json!({
+        "presets": {"machine": "E2E CC2", "process": process, "filament": filament, "filaments": [filament]},
+        "orca_presets": [{"machine": "E2E CC2", "process": process, "filament": filament}],
+        "vendors": {"Elegoo": {"Elegoo Centauri Carbon 2": "0.4"}}
+    });
+    let app = App::start_with_conf("m5_cc2_lan", &[("machine", machine)], &conf);
+    std::fs::write(app.run.home.join("models/square.stl"), box_stl(20., 20., 1.)).unwrap();
+    let mut s = Session { app, results: Vec::new() };
+
+    let active = s.ok("presets_active", json!({}));
+    assert_eq!(active["printer"], "E2E CC2", "{active}");
+    let list = s.ok("printer_list", json!({}));
+    let cc2 = list["printers"].as_array().unwrap().iter().find(|p| p["name"] == "E2E CC2").cloned().expect("E2E CC2 listed");
+    assert_eq!(cc2["canvas"], true, "{cc2}");
+    assert_eq!(cc2["can_start"], true);
+    let t = s.ok("printer_test", json!({"name": "E2E CC2"}));
+    assert_eq!(t["ok"], true, "{t}");
+
+    s.ok("model_import", json!({"paths": ["~/models/square.stl"]}));
+    s.ok("slice_start", json!({}));
+    s.ok("slice_wait", json!({}));
+    let slots = s.ok("printer_slots", json!({"name": "E2E CC2"}));
+    println!("CANVAS: {slots:#}");
+
+    println!(">>> The owner confirms the print in AISlicer's dialog now (3 minutes).");
+    let started = Instant::now();
+    let r = s.call("printer_upload", json!({"name": "E2E CC2", "filename": "aislicer_e2e_square", "start": true, "timeout_ms": 180000}));
+    assert!(!r.is_error, "{}", r.body);
+    assert!(started.elapsed() > Duration::from_secs(1), "the start was not waiting for a person");
+    let (st, _) = s.wait_upload(&r.body["job_id"]);
+    assert_eq!(st["state"], "finished", "{st}");
+    assert_eq!(st["started"], true, "{st}");
+
+    if !code.is_empty() {
+        let logs = app_log(&s.app.run) + &std::fs::read_to_string(s.app.run.dir.join("app.log")).unwrap_or_default();
+        assert!(!s.results.iter().any(|r| r.contains(code.as_str())), "a tool result carries the access code");
+        assert!(!logs.contains(code.as_str()), "a log line carries the access code");
+    }
+}

@@ -361,6 +361,12 @@ pub struct App {
 impl App {
     /// Seeds `.artifacts/<name>/` (see `seed`) and starts AISlicer on it.
     pub fn start(name: &str, extra: &[(&str, Value)]) -> App {
+        App::start_with_conf(name, extra, &json!({}))
+    }
+
+    /// `start` with the top-level sections of `conf` replacing those `seed` wrote to AISlicer.conf
+    /// (for example other selected presets).
+    pub fn start_with_conf(name: &str, extra: &[(&str, Value)], conf: &Value) -> App {
         let exe = std::env::consts::EXE_SUFFIX;
         let bin = env_path("AISLICER_BIN", &format!("build/src/Release/orca-slicer{exe}"));
         let adapter = env_path("AISLICER_ADAPTER", &format!("tools/aislicer-mcp/target/release/aislicer-mcp{exe}"));
@@ -368,6 +374,12 @@ impl App {
         assert!(adapter.exists(), "aislicer-mcp not found at {}; build it with cargo build --release", adapter.display());
 
         let run = seed(&artifacts().join(name), extra);
+        if !conf.as_object().unwrap().is_empty() {
+            let path = run.data.join("AISlicer.conf");
+            let mut merged: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            merged.as_object_mut().unwrap().extend(conf.as_object().unwrap().clone());
+            write_json(&path, &merged);
+        }
         // A socket path must stay under 108 bytes, so not under the artifacts folder.
         let rt = std::env::temp_dir().join(format!("aisl-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&rt);

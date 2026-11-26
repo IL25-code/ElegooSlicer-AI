@@ -314,6 +314,13 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   `PrintHostJobQueue::upload_job`, the call the GUI's upload queue makes; the job table holds state
   and progress, and a cancel stops curl through the progress callback. The threads are cancelled and
   joined when MCP stops.
+- **CC2 over the local network.** The upload is upstream's `ElegooLink`. The start is AISlicer's
+  (`src/aislicer/Cc2Lan.*`, DECISIONS.md #22): one short MQTT session per step (connect to port
+  1883 as `elegoo` with the access code, subscribe to the client's reply topics, register, call,
+  disconnect), so no heartbeat is needed. The serial number in every topic comes from ElegooLink's
+  connection test. The CANVAS trays are read before the confirmation so the dialog shows which tray
+  feeds which filament. The session runs on the tool's pool thread or the upload thread, never on
+  the UI thread, with a 10 s timeout per step.
 - **Printer secrets.** API keys, passwords, access codes and the user info and query values of host
   URLs are collected from every printer preset when MCP starts and whenever a printer tool reads
   the presets. Printer tool results pass `scrub()`, which replaces each of them with `***`, and the

@@ -24,6 +24,10 @@ using json = nlohmann::json;
 // as ?apikey= or ?X-Token= is gone too.
 std::string redact_url(const std::string& url);
 
+// The host name or address of a print_host value ("192.168.1.2", "http://user@host:80/x"), without
+// scheme, user info, port and path.
+std::string url_host(const std::string& url);
+
 // Secrets AISlicer knows about (printer API keys, passwords, access codes, the credentials in a
 // host URL). Values shorter than 4 characters are ignored: scrubbing them would mangle every line.
 void add_secret(const std::string& secret);

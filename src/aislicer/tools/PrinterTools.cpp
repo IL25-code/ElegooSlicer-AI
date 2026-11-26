@@ -44,7 +44,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -64,7 +66,7 @@ struct Printer
 // How AISlicer reaches a CC2 over MQTT.
 struct Cc2Target
 {
-    std::string host, serial, access_code;
+    std::string print_host, host, serial, access_code;
 };
 
 // Every value of a printer's connection that must never reach a tool result or a log line.
@@ -134,25 +136,64 @@ bool can_start_print(const PrintHost& host, const DynamicPrintConfig& config)
     return dynamic_cast<const Moonraker*>(&host) != nullptr || is_cc2(host, config);
 }
 
-// UI thread. The CC2's MQTT address, serial number and access code. The serial number comes from
-// ElegooLink's cache, filled by its connection test; the test runs here on the UI thread, as the
-// Connection dialog runs it, because it stores the number in the app config.
+// The CC2's serial number, read as ElegooLink's test reads it (GET /system/info with the access code
+// in X-Token), but with timeouts and without the test's app config write, so it runs off the UI
+// thread; a printer that accepts the connection and never answers would otherwise freeze AISlicer.
+// Cached per host and access code. Throws PRECONDITION_FAILED. Network.
+std::string cc2_serial(const std::string& print_host, const std::string& access_code)
+{
+    static std::mutex                         mutex;
+    static std::map<std::string, std::string> cache;
+    const std::string                         key = print_host + "|" + access_code;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (auto it = cache.find(key); it != cache.end())
+            return it->second;
+    }
+    std::string url = print_host.find("://") == std::string::npos ? "http://" + print_host : print_host;
+    if (url.back() != '/')
+        url += '/';
+    std::string serial, error;
+    Http::get(url + "system/info")
+        .header("X-Token", access_code)
+        .header("Accept", "application/json")
+        .timeout_connect(5)
+        .timeout_max(10)
+        .on_complete([&](std::string body, unsigned) {
+            const json j = json::parse(body, nullptr, false);
+            if (j.is_discarded() || j.value("error_code", -1) != 0)
+                error = "The printer answered without its serial number";
+            else if (const json& sn = j.value("system_info", json::object()).value("sn", json()); sn.is_string())
+                serial = sn.get<std::string>();
+        })
+        .on_error([&](std::string, std::string err, unsigned status) {
+            error = status == 401 || status == 403 ? "The printer refused the access code" : "Cannot reach the printer: " + err;
+        })
+        .perform_sync();
+    if (serial.empty())
+        throw ToolError("PRECONDITION_FAILED", scrub(error.empty() ? std::string("The printer did not report its serial number") : error));
+    std::lock_guard<std::mutex> lock(mutex);
+    cache[key] = serial;
+    return serial;
+}
+
+// UI thread. The CC2's address and access code, and its serial number when ElegooLink already knows it.
 Cc2Target cc2_target(PrintHost& host, const DynamicPrintConfig& config)
 {
     Cc2Target t;
-    t.host = url_host(config.opt_string("print_host"));
+    t.print_host = config.opt_string("print_host");
+    t.host       = url_host(t.print_host);
     // ElegooLink's default access code when none is set (ELEGOO_CC2_DEFAULT_TOKEN, ElegooLink.cpp).
     t.access_code = config.opt_string("printhost_apikey").empty() ? "123456" : config.opt_string("printhost_apikey");
     t.serial      = host.get_sn();
-    if (t.serial.empty()) {
-        wxString msg;
-        if (!host.test(msg))
-            throw ToolError("PRECONDITION_FAILED", scrub(std::string(host.get_test_failed_msg(msg).ToUTF8().data())));
-        t.serial = host.get_sn();
-    }
-    if (t.serial.empty())
-        throw ToolError("PRECONDITION_FAILED", "The printer did not report its serial number");
     return t;
+}
+
+// Fills in the serial number when ElegooLink did not know it. Network; not the UI thread.
+void ensure_serial(Cc2Target& t)
+{
+    if (t.serial.empty())
+        t.serial = cc2_serial(t.print_host, t.access_code);
 }
 
 void check_cc2_result(const json& result, const std::string& what)
@@ -277,21 +318,30 @@ ToolDef test_tool()
     t.input_schema = {{"type", "object"}, {"required", {"name"}}, {"properties", {{"name", name_property()}}}, {"additionalProperties", false}};
     t.run          = [](const json& args, CallContext& ctx) {
         std::shared_ptr<PrintHost> host;
-        json                       out;
+        bool                       cc2 = false;
+        Cc2Target                  target;
         run_on_ui(
             [&] {
                 Printer printer = find_printer(args["name"]);
                 host            = make_host(printer);
-                if (dynamic_cast<ElegooLink*>(host.get()) != nullptr) {
-                    // ElegooLink's test stores the serial number in the app config: UI thread only.
-                    wxString   msg;
-                    const bool ok = host->test(msg);
-                    out = {{"ok", ok}, {"message", std::string((ok ? host->get_test_ok_msg() : host->get_test_failed_msg(msg)).ToUTF8().data())}};
-                }
+                cc2             = is_cc2(*host, printer.config);
+                if (cc2)
+                    target = cc2_target(*host, printer.config);
                 return json();
             },
             ctx);
-        if (out.is_null()) { // network calls stay off the UI thread
+        // Network calls stay off the UI thread. ElegooLink's own CC2 test would store the serial
+        // number in the app config, which only the UI thread may touch; its request is made here instead.
+        json out;
+        if (cc2) {
+            try {
+                target.serial.clear();
+                ensure_serial(target);
+                out = {{"ok", true}, {"message", std::string(host->get_test_ok_msg().ToUTF8().data())}};
+            } catch (const ToolError& e) {
+                out = {{"ok", false}, {"message", e.what()}};
+            }
+        } else {
             wxString       msg;
             const bool     ok   = host->test(msg);
             const wxString text = ok ? host->get_test_ok_msg() : host->get_test_failed_msg(msg);
@@ -423,8 +473,10 @@ ToolDef upload_tool()
             },
             ctx);
         // The CANVAS mapping, before the person is asked, so the dialog can show it.
-        if (cc2 && want_start)
+        if (cc2 && want_start) {
+            ensure_serial(target);
             slot_map = cc2_slot_map(target, uses, args.value("slot_map", json()));
+        }
         // The question, then the G-code.
         run_on_ui(
             [&] {
@@ -601,6 +653,7 @@ ToolDef start_print_tool()
         std::vector<cc2::FilamentUse> uses;
         json                          slot_map;
         if (cc2) {
+            ensure_serial(target);
             {
                 cc2::Session session(target.host, target.serial, target.access_code);
                 const json   detail = session.call(1046, {{"storage_media", "local"}, {"filename", file}});
@@ -672,6 +725,7 @@ ToolDef slots_tool()
                 return json();
             },
             ctx);
+        ensure_serial(target);
         cc2::Session session(target.host, target.serial, target.access_code);
         const json   status = session.call(2005);
         check_cc2_result(status, "Reading the CANVAS trays failed");

@@ -317,8 +317,11 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
 - **CC2 over the local network.** The upload is upstream's `ElegooLink`. The start is AISlicer's
   (`src/aislicer/Cc2Lan.*`, DECISIONS.md #22): one short MQTT session per step (connect to port
   1883 as `elegoo` with the access code, subscribe to the client's reply topics, register, call,
-  disconnect), so no heartbeat is needed. The serial number in every topic comes from ElegooLink's
-  connection test. The CANVAS trays are read before the confirmation so the dialog shows which tray
+  disconnect), so no heartbeat is needed. The serial number in every topic comes from the printer's
+  `GET /system/info`, the request ElegooLink's connection test makes; AISlicer makes it itself, off
+  the UI thread with timeouts (upstream's test writes the number into the app config, so it may only
+  run on the UI thread, where a printer that never answers would freeze AISlicer), and keeps the
+  number in memory. The CANVAS trays are read before the confirmation so the dialog shows which tray
   feeds which filament. The session runs on the tool's pool thread or the upload thread, never on
   the UI thread, with a 10 s timeout per step.
 - **Printer secrets.** API keys, passwords, access codes and the user info and query values of host

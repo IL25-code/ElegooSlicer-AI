@@ -371,8 +371,9 @@ ToolDef upload_tool()
         const auto                      deadline   = std::chrono::steady_clock::now() + timeout;
         const boost::filesystem::path   tmp_dir =
             boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("aislicer-upload-%%%%-%%%%-%%%%");
+        bool               handed_over = false; // the upload thread removes tmp_dir from then on
         Slic3r::ScopeGuard cleanup([&] {
-            if (std::uncaught_exceptions() > 0) {
+            if (!handed_over && std::uncaught_exceptions() > 0) {
                 boost::system::error_code ec;
                 boost::filesystem::remove_all(tmp_dir, ec);
             }
@@ -465,6 +466,7 @@ ToolDef upload_tool()
 
         const bool          start = want_start && confirmed;
         const std::uint64_t id    = upload_jobs().add(printer_name, name, start);
+        handed_over               = true;
         upload_jobs().run([id, job, tmp_dir, start, cc2, target, name, smooth, slot_map] {
             upload_jobs().set_state(id, "uploading");
             std::string error;

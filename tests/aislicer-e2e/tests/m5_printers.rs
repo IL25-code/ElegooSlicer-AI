@@ -35,7 +35,7 @@ const CONTAINER: &str = "aislicer-e2e-moonraker";
 struct Container;
 impl Drop for Container {
     fn drop(&mut self) {
-        let _ = Command::new("docker").args(["rm", "-f", CONTAINER]).output();
+        let _ = docker().args(["rm", "-f", CONTAINER]).output();
     }
 }
 
@@ -57,13 +57,24 @@ fn wait_until(what: &str, timeout: Duration, mut ready: impl FnMut() -> bool) {
     }
 }
 
+/// Docker; on Windows it runs inside the default WSL distribution (docs/plan/06-build-ci.md).
+fn docker() -> Command {
+    if cfg!(windows) {
+        let mut cmd = Command::new("wsl");
+        cmd.args(["--exec", "docker"]);
+        cmd
+    } else {
+        Command::new("docker")
+    }
+}
+
 /// Moonraker's address, starting the container when none is given.
 fn moonraker() -> (String, Option<Container>) {
     if let Ok(addr) = std::env::var("AISLICER_E2E_MOONRAKER") {
         return (addr, None);
     }
-    let _ = Command::new("docker").args(["rm", "-f", CONTAINER]).output();
-    let out = Command::new("docker")
+    let _ = docker().args(["rm", "-f", CONTAINER]).output();
+    let out = docker()
         .args(["run", "-d", "--name", CONTAINER, "-p", "127.0.0.1:7125:7125", IMAGE])
         .output()
         .expect("docker");
@@ -177,7 +188,8 @@ fn files(addr: &str) -> Vec<String> {
 
 /// Waits until Klipper is ready, restarting its firmware first when the simulated MCU shut down
 /// (simulavr stops with "Timer too close" when the machine is busy; a real printer has no such step).
-/// When that does not help within a minute and the test runs the container, the container restarts.
+/// When that does not help within a minute, the container restarts: the test's own, or one of the
+/// same name started by hand for `AISLICER_E2E_MOONRAKER`.
 fn klipper_ready(addr: &str, own_container: bool) {
     let state = || http(addr, "GET", "/server/info").map(|v| v["result"]["klippy_state"].clone()).unwrap_or_default();
     if state() == "ready" {
@@ -191,8 +203,9 @@ fn klipper_ready(addr: &str, own_container: bool) {
         }
         thread::sleep(Duration::from_millis(500));
     }
-    assert!(own_container, "Klipper is not ready: {}", state());
-    let out = Command::new("docker").args(["restart", CONTAINER]).output().expect("docker");
+    let named = || docker().args(["inspect", CONTAINER]).output().is_ok_and(|o| o.status.success());
+    assert!(own_container || named(), "Klipper is not ready: {}", state());
+    let out = docker().args(["restart", CONTAINER]).output().expect("docker");
     assert!(out.status.success(), "docker restart failed: {}", String::from_utf8_lossy(&out.stderr));
     wait_until("Klipper ready after a container restart", Duration::from_secs(180), || state() == "ready");
 }
@@ -205,6 +218,8 @@ fn print_stats(addr: &str) -> Value {
 #[ignore = "needs a built AISlicer, aislicer-mcp, Xvfb (the desktop on Windows) and Docker or AISLICER_E2E_MOONRAKER"]
 fn m5_printers() {
     let (addr, _container) = moonraker();
+    // A Moonraker given by address may still hold a shut-down Klipper from an earlier run.
+    klipper_ready(&addr, _container.is_some());
     let rate = Arc::new(AtomicU64::new(0));
     let port = proxy(addr.clone(), rate.clone());
 
@@ -395,15 +410,19 @@ fn m5_cc2_lan() {
     let cc2 = list["printers"].as_array().unwrap().iter().find(|p| p["name"] == "E2E CC2").cloned().expect("E2E CC2 listed");
     assert_eq!(cc2["canvas"], true, "{cc2}");
     assert_eq!(cc2["can_start"], true);
+    // Read-only mode: nothing is uploaded or started, and a printer in cloud mode (whose printer.test
+    // fails, since uploads need LAN-only mode) still shows what MQTT answers.
+    let readonly = std::env::var("AISLICER_E2E_CC2_READONLY").is_ok_and(|v| v == "1");
     let t = s.ok("printer_test", json!({"name": "E2E CC2"}));
     println!("printer.test: {t}");
-    assert_eq!(t["ok"], true, "{t}");
-    let slots = s.ok("printer_slots", json!({"name": "E2E CC2"}));
-    println!("printer.slots: {slots:#}");
-    // Read-only mode: nothing is uploaded or started.
-    if std::env::var("AISLICER_E2E_CC2_READONLY").is_ok_and(|v| v == "1") {
+    assert!(readonly || t["ok"] == true, "{t}");
+    let slots = s.call("printer_slots", json!({"name": "E2E CC2"}));
+    println!("printer.slots: {:#}", slots.body);
+    if readonly {
+        check_no_code(&s, &code);
         return;
     }
+    assert!(!slots.is_error, "{}", slots.body);
 
     s.ok("model_import", json!({"paths": ["~/models/square.stl"]}));
     s.ok("slice_start", json!({}));
@@ -420,9 +439,15 @@ fn m5_cc2_lan() {
     assert_eq!(st["state"], "finished", "{st}");
     assert_eq!(st["started"], true, "{st}");
 
-    if !code.is_empty() {
-        let logs = app_log(&s.app.run) + &std::fs::read_to_string(s.app.run.dir.join("app.log")).unwrap_or_default();
-        assert!(!s.results.iter().any(|r| r.contains(code.as_str())), "a tool result carries the access code");
-        assert!(!logs.contains(code.as_str()), "a log line carries the access code");
+    check_no_code(&s, &code);
+}
+
+/// No tool result or log line carries the printer's access code.
+fn check_no_code(s: &Session, code: &str) {
+    if code.is_empty() {
+        return;
     }
+    let logs = app_log(&s.app.run) + &std::fs::read_to_string(s.app.run.dir.join("app.log")).unwrap_or_default();
+    assert!(!s.results.iter().any(|r| r.contains(code)), "a tool result carries the access code");
+    assert!(!logs.contains(code), "a log line carries the access code");
 }

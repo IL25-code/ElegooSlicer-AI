@@ -174,11 +174,15 @@ fn chord_key(name: &str) -> u16 {
 /// brought to the front first, since Windows sends keys to the foreground window. `keys` are X
 /// keysym names ("space", "Return"), chords ("Shift_L+Tab", "Control_L+a"), or text, which is
 /// typed as Unicode so paths need no layout knowledge.
-pub fn type_at(_display: &str, x: i32, y: i32, keys: &[&str]) {
+pub fn type_at(display: &str, x: i32, y: i32, keys: &[&str]) {
     dpi_aware();
     // SAFETY: plain window calls on handles Windows returned.
     unsafe {
         let root = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+        // Never type into another program, such as a window someone opened over AISlicer's.
+        let mut owner = 0u32;
+        GetWindowThreadProcessId(root, &mut owner);
+        assert_eq!(owner, pid_of(display), "a window of another program covers ({x}, {y}); nobody may use the PC during a suite");
         if GetForegroundWindow() != root {
             // Windows lets the process that sent the last input choose the foreground window.
             send(&[key(VK_MENU, 0, 0), key(VK_MENU, 0, KEYEVENTF_KEYUP)]);

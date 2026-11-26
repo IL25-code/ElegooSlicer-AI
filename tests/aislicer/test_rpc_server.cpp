@@ -6,6 +6,8 @@
 #include <RpcServer.hpp>
 #include <Token.hpp>
 
+#include "fuzz_utils.hpp"
+
 #include <boost/asio/error.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -21,6 +23,7 @@
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
 #include <boost/system/error_code.hpp>
+#include <boost/system/system_error.hpp>
 
 #ifdef _WIN32
 #include <WinSecurity.hpp>
@@ -39,7 +42,13 @@
 #include <sys/stat.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
+#include <optional>
 #include <fstream>
 #include <istream>
 #include <string>
@@ -580,6 +589,116 @@ TEST_CASE("Tokens compare equal only when identical", "[AISlicer]")
     CHECK_FALSE(tokens_equal(TOKEN, TOKEN.substr(0, 10)));
 }
 
+
+namespace {
+
+// The next line from the server, or nullopt when none arrives within `wait`. Throws
+// boost::system::system_error when the server closed the connection.
+std::optional<std::string> receive_line(Client& c, std::chrono::milliseconds wait)
+{
+    boost::system::error_code ec;
+    bool                      done = false;
+    boost::asio::async_read_until(c.socket, c.buf, '\n', [&](const boost::system::error_code& e, std::size_t) {
+        ec   = e;
+        done = true;
+    });
+    c.io.restart();
+    c.io.run_for(wait);
+    if (!done) {
+        c.socket.cancel();
+        c.io.restart();
+        c.io.run();
+        return std::nullopt;
+    }
+    if (ec)
+        throw boost::system::system_error(ec);
+    std::istream in(&c.buf);
+    std::string  line;
+    std::getline(in, line);
+    return line;
+}
+
+// Why `line` is not a well-formed JSON-RPC 2.0 message from the server; empty when it is one.
+std::string malformed(const std::string& line)
+{
+    const json msg = json::parse(line, nullptr, false);
+    if (msg.is_discarded() || !msg.is_object() || msg.value("jsonrpc", "") != "2.0")
+        return "not a JSON-RPC 2.0 object";
+    if (msg.contains("method"))
+        return msg["method"].is_string() ? "" : "a notification whose method is no string";
+    if (!msg.contains("id") || msg.contains("result") == msg.contains("error"))
+        return "a reply needs an id and exactly one of result and error";
+    if (msg.contains("error") && !(msg["error"].value("code", json()).is_number_integer() && msg["error"].value("message", json()).is_string()))
+        return "an error needs an integer code and a message";
+    return "";
+}
+
+} // namespace
+
+TEST_CASE("Fuzzed JSON-RPC messages get well-formed replies and leave the server serving", "[AISlicer][Fuzz]")
+{
+    // One message of each kind the server handles. Each round sends one of them edited at the byte
+    // level, or an arbitrary JSON value, then an echo call that must still be answered.
+    const std::string corpus[] = {
+        R"({"jsonrpc":"2.0","id":7,"method":"test.echo","params":{"text":"hi"}})",
+        R"({"jsonrpc":"2.0","id":"d","method":"rpc.describe","params":{}})",
+        R"({"jsonrpc":"2.0","method":"rpc.cancel","params":{"id":7}})",
+        R"({"jsonrpc":"2.0","id":8,"method":"test.leak","params":{"tool_error":true}})",
+        R"({"jsonrpc":"2.0","id":9,"method":"test.progress","params":{"_meta":{"progress_token":1}}})",
+        R"({"jsonrpc":"2.0","id":10,"method":"no.such_tool","params":{"a":[1,2.5,null,true]}})",
+        R"([{"jsonrpc":"2.0","id":11,"method":"test.echo","params":{"text":"batch"}}])",
+        R"({"jsonrpc":"2.0","id":12,"method":"rpc.hello","params":{"protocol":1,"token":"x","client":{"name":"f"}}})",
+        R"({"jsonrpc":"1.0","id":null,"method":"test.echo","params":"text"})",
+    };
+    aislicer_fuzz::Gen      g(aislicer_fuzz::env_or("AISLICER_FUZZ_SEED", 1));
+    const std::uint64_t     iterations = aislicer_fuzz::env_or("AISLICER_FUZZ_ITERATIONS", 1500);
+    Fixture                 f;
+    std::unique_ptr<Client> c;
+    auto                    connect = [&] {
+        c = std::make_unique<Client>(f.socket_path);
+        REQUIRE(c->hello()["result"]["protocol"] == PROTOCOL_VERSION);
+    };
+    connect();
+    std::size_t reconnects = 0;
+    std::string problem;
+    for (std::uint64_t i = 0; i < iterations && problem.empty(); ++i) {
+        const std::size_t n    = std::size(corpus);
+        std::string       line = g.percent(20) ? g.value(4).dump(-1, ' ', false, json::error_handler_t::replace) :
+                                                 g.mutate(corpus[g.below(n)], corpus[g.below(n)]);
+        std::replace(line.begin(), line.end(), '\n', ' ');
+        const std::string probe = "probe-" + std::to_string(i);
+        try {
+            c->send_raw(line);
+            c->send({{"jsonrpc", "2.0"}, {"id", probe}, {"method", "test.echo"}, {"params", {{"text", probe}}}});
+            for (;;) {
+                const std::optional<std::string> reply = receive_line(*c, std::chrono::seconds(10));
+                if (!reply) {
+                    problem = "no answer to the echo call after " + line;
+                    break;
+                }
+                if (const std::string bad = malformed(*reply); !bad.empty()) {
+                    problem = bad + ": " + *reply + " after " + line;
+                    break;
+                }
+                const json msg = json::parse(*reply);
+                if (msg.contains("id") && msg["id"] == probe) {
+                    if (msg["result"]["content"]["text"] != probe)
+                        problem = "a wrong echo answer " + *reply + " after " + line;
+                    break;
+                }
+            }
+        } catch (const boost::system::system_error&) {
+            // The server may close a connection that broke the protocol; a new one must still work.
+            ++reconnects;
+            connect();
+        }
+    }
+    INFO(problem);
+    CHECK(problem.empty());
+    UNSCOPED_INFO("connections the server closed: " << reconnects);
+    connect();
+    CHECK(c->call(2, "test.echo", {{"text", "still here"}})["result"]["content"]["text"] == "still here");
+}
 #else
 
 TEST_CASE("The RPC server needs Unix sockets", "[AISlicer]") { SKIP("Linux and macOS only"); }

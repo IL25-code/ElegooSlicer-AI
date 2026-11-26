@@ -3,6 +3,7 @@
 
 #include "AutomationScope.hpp"
 #include "Registry.hpp"
+#include "tools/Tools.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -191,6 +192,9 @@ void check_changes()
         if (!(g_watch.edited[i] == *now[i])) {
             g_watch.edited[i] = *now[i];
             changed           = true;
+            // A key or password saved in a printer's Connection dialog is scrubbed from then on.
+            if (i == 0)
+                collect_printer_secrets();
         }
     if (g_watch.primed && changed)
         notify("presets.changed", {{"printer", b->printers.get_edited_preset().name}, {"print", b->prints.get_edited_preset().name}});

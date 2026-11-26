@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Slic3r::AISlicer;
@@ -82,6 +83,32 @@ TEST_CASE("take_packet splits a stream into packets and waits for incomplete one
     CHECK(stream.size() == 10);
     std::string bad("\x30\xff\xff\xff\xff\x01", 6);
     CHECK_THROWS(mqtt::take_packet(bad));
+    // A declared length above max_packet is refused before any of it arrives.
+    std::string huge("\x30\xff\xff\xff\x7f", 5);
+    CHECK_THROWS(mqtt::take_packet(huge));
+}
+
+TEST_CASE("Printer JSON is read defensively and printer text is bounded", "[AISlicer][Cc2Lan]")
+{
+    CHECK(json_int(json{{"id", 4}}, "id", -1) == 4);
+    CHECK(json_int(json{{"id", "4"}}, "id", -1) == -1);
+    CHECK(json_int(json{{"id", 1e12}}, "id", -1) == -1);
+    CHECK(json_int(json{{"id", 99999999999LL}}, "id", -1) == -1);
+    CHECK(json_int(json(3), "id", -1) == -1);
+    CHECK(json_int(json::array(), "id", -1) == -1);
+    CHECK(json_text(json{{"e", 5}}, "e").empty());
+    const std::string long_text = std::string(199, 'a') + "\xC3\xA9" + std::string(50, 'b'); // a 2-byte character across byte 200
+    CHECK(printer_text(long_text) == std::string(199, 'a') + "...");
+    CHECK(printer_text("short") == "short");
+    CHECK(parse_trays(json(3)).empty());
+    CHECK(parse_trays(json{{"canvas_info", {{"canvas_list", {{{"connected", 1}, {"tray_list", {{{"tray_id", "x"}, {"status", "2"}}, 7}}}}}}}}).size() == 1);
+    CHECK(parse_color_map(json{{"color_map", {5, {{"t", "1"}}}}}).size() == 1);
+    CHECK(valid_serial("F01ABC123U8L0"));
+    CHECK_FALSE(valid_serial("SN+1"));
+    CHECK_FALSE(valid_serial("SN#"));
+    CHECK(ip_literal("192.168.1.2") == "192.168.1.2");
+    CHECK(ip_literal("fe80::1") == "fe80::1");
+    CHECK(error_code([] { ip_literal("printer.local"); }) == "PRECONDITION_FAILED");
 }
 
 TEST_CASE("CC2 messages carry the fields the printer expects", "[AISlicer][Cc2Lan]")
@@ -174,7 +201,9 @@ struct FakePrinter
     std::string                    user, password;
     int                            connack_rc = 0;
     std::string                    register_error = "ok";
-    std::thread                    thread;
+    // When set, the bytes sent for a request instead of the normal reply (client id, request).
+    std::function<std::string(const std::string&, const json&)> reply;
+    std::thread                                                 thread;
 
     std::uint16_t port() const { return acceptor.local_endpoint().port(); }
 
@@ -219,6 +248,8 @@ struct FakePrinter
                     if (pub.topic.find("api_register") != std::string::npos)
                         send(mqtt::publish_packet("elegoo/SN1/" + j["request_id"].get<std::string>() + "/register_response",
                                                   json{{"client_id", cid}, {"error", register_error}}.dump(), 1));
+                    else if (reply)
+                        send(reply(cid, j));
                     else {
                         // An unrelated reply first, then the one the client waits for.
                         send(mqtt::publish_packet("elegoo/SN1/" + cid + "/api_response", json{{"id", 999}, {"result", {{"error_code", 0}}}}.dump(), 0));
@@ -277,6 +308,53 @@ TEST_CASE("A CC2 session reports a refused access code and a full printer", "[AI
         printer.start();
         CHECK(error_code([&] { Session("127.0.0.1", "SN1", "AC", std::chrono::seconds(5), printer.port()); }) == "BUSY");
     }
+}
+
+TEST_CASE("A CC2 session turns hostile replies into errors, never a crash", "[AISlicer][Cc2Lan]")
+{
+    // Each reply to the request, and the error the call ends with. Replies the session skips (not an
+    // object, a wrong id) end at the timeout; replies it cannot use end at once.
+    const auto publish = [](const std::string& payload) {
+        return [payload](const std::string& cid, const json&) { return mqtt::publish_packet("elegoo/SN1/" + cid + "/api_response", payload, 0); };
+    };
+    const std::vector<std::pair<std::function<std::string(const std::string&, const json&)>, std::string>> cases = {
+        {publish("3"), "TIMEOUT"},
+        {publish("[]"), "TIMEOUT"},
+        {publish(R"({"id":"1","result":{}})"), "TIMEOUT"},
+        {publish(R"({"id":1,"result":"x"})"), "PRECONDITION_FAILED"},
+        {publish(R"({"id":1})"), "PRECONDITION_FAILED"},
+        {[](const std::string&, const json&) { return std::string("\x30\xff\xff\xff\xff\x01", 6); }, "PRECONDITION_FAILED"},
+        {[](const std::string&, const json&) { return std::string("\x30\xff\xff\xff\x7f", 5); }, "PRECONDITION_FAILED"},
+        {[](const std::string&, const json&) { return std::string("\x30\x01\x00", 3); }, "PRECONDITION_FAILED"}, // truncated PUBLISH
+    };
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        DYNAMIC_SECTION("hostile reply " << i)
+        {
+            FakePrinter printer;
+            printer.reply = cases[i].first;
+            printer.start();
+            const std::string code = error_code([&] {
+                Session session("127.0.0.1", "SN1", "AC", std::chrono::milliseconds(800), printer.port());
+                session.call(2005);
+            });
+            CHECK(code == cases[i].second);
+        }
+    }
+}
+
+TEST_CASE("A long registration refusal is cut to a bounded message", "[AISlicer][Cc2Lan]")
+{
+    FakePrinter printer;
+    printer.register_error = std::string(5000, 'x');
+    printer.start();
+    std::string message;
+    try {
+        Session("127.0.0.1", "SN1", "AC", std::chrono::seconds(5), printer.port());
+    } catch (const ToolError& e) {
+        message = e.what();
+    }
+    CHECK(message.find("refused the registration") != std::string::npos);
+    CHECK(message.size() < 300);
 }
 
 TEST_CASE("parse_discovery reads the serial number and network mode, and refuses anything else", "[AISlicer][Cc2Lan]")

@@ -99,6 +99,28 @@ TEST_CASE("remote_filename accepts plain names and adds the extension", "[AISlic
     CHECK(error_code([] { remote_filename("a\nb", ".gcode"); }) == "INVALID_ARGUMENT");
     CHECK(error_code([] { remote_filename("..", ".gcode"); }) == "INVALID_ARGUMENT");
     CHECK(error_code([] { remote_filename(std::string(250, 'a'), ".gcode"); }) == "INVALID_ARGUMENT");
+    // Names Windows cannot hold: the file is written to a temporary folder before the upload.
+    for (const char* bad : {"a:b", "a*b", "a?b", "a|b", "a<b", "a>b", "a\"b", "cube.", "cube ", "CON", "nul.gcode", "Com1.gcode", "lpt9"})
+        CHECK(error_code([bad] { remote_filename(bad, ".gcode"); }) == "INVALID_ARGUMENT");
+    CHECK(remote_filename("console", ".gcode") == "console.gcode");
+    CHECK(remote_filename("COM10", ".gcode") == "COM10.gcode");
+}
+
+TEST_CASE("shorten_middle keeps both ends of a long name", "[AISlicer][PrinterLogic]")
+{
+    CHECK(shorten_middle("short.gcode", 80) == "short.gcode");
+    const std::string cut = shorten_middle(std::string(100, 'a') + ".gcode", 20);
+    CHECK(cut == std::string(10, 'a') + "\xE2\x80\xA6" + "aaa.gcode");
+    // Characters, not bytes: a UTF-8 character is never split.
+    const std::string accents = shorten_middle(std::string(30, 'x') + "\xC3\xA9\xC3\xA9\xC3\xA9" + std::string(30, 'y'), 9);
+    CHECK(accents == "xxxx\xE2\x80\xA6yyyy");
+}
+
+TEST_CASE("A password in a URL is scrubbed as written and decoded", "[AISlicer][PrinterLogic]")
+{
+    add_url_secrets("http://user:p%40ss-W0rd-81@host/?token=a%2Bb+c-Tok-55");
+    CHECK(scrub(std::string("p@ss-W0rd-81 and p%40ss-W0rd-81")) == "*** and ***");
+    CHECK(scrub(std::string("a+b c-Tok-55")) == "***");
 }
 
 TEST_CASE("An upload job moves from queued to finished and ignores later changes", "[AISlicer][PrinterLogic]")

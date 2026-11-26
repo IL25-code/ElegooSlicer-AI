@@ -96,9 +96,9 @@ These upstream behaviours are used as they are:
   For the CC2, `ElegooLink::get_sn`/`test` (serial number) and the default access code `123456`
   (`ELEGOO_CC2_DEFAULT_TOKEN`); `is_cc2` in `PrinterTools.cpp` repeats ElegooLink's private
   `classify_printer_model` rule ("Elegoo Centauri" ending in 2), so a change there must be copied.
-  The log scrubber replaces the formatter of `Slic3r::g_log_sink` (`libslic3r/utils.cpp`, external
-  linkage but no header, so `src/aislicer/PrinterLogic.cpp` declares it) with the same line format
-  plus scrubbing; a rename shows up as a link error, a format change upstream needs the copy updated.
+  The log scrubber replaces the formatters of `Slic3r::g_log_sink` and `g_console_log_sink`
+  (`libslic3r/utils.cpp`, external linkage but no header, so `src/aislicer/PrinterLogic.cpp`
+  declares them) with the same line formats plus scrubbing; a rename shows up as a link error, a format change upstream needs the copy updated.
   Besides known secrets it masks the rest of any line naming `printhost_apikey`,
   `printhost_password` or `print_host`, which covers `update_diff_values_to_child_config`'s debug
   line (`PrintConfig.cpp`) logged before any secret is known.

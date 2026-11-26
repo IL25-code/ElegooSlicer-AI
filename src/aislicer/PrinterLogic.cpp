@@ -13,8 +13,10 @@
 #include <boost/log/expressions/formatters/date_time.hpp>
 #include <boost/log/expressions/formatters/stream.hpp>
 #include <boost/log/expressions/message.hpp>
+#include <boost/log/sinks/async_frontend.hpp>
 #include <boost/log/sinks/sync_frontend.hpp>
 #include <boost/log/sinks/text_file_backend.hpp>
+#include <boost/log/sinks/text_ostream_backend.hpp>
 #include <boost/log/support/date_time.hpp>
 #include <boost/log/trivial.hpp>
 #include <boost/log/utility/formatting_ostream.hpp>
@@ -30,12 +32,15 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace Slic3r {
-// The application's log file sink (libslic3r/utils.cpp, set_log_path_and_level).
-extern boost::shared_ptr<boost::log::sinks::synchronous_sink<boost::log::sinks::text_file_backend>> g_log_sink;
+// The application's log sinks (libslic3r/utils.cpp, set_log_path_and_level); the console one exists
+// only in builds with SLIC3R_CONSOLE_LOG.
+extern boost::shared_ptr<boost::log::sinks::synchronous_sink<boost::log::sinks::text_file_backend>>      g_log_sink;
+extern boost::shared_ptr<boost::log::sinks::asynchronous_sink<boost::log::sinks::text_ostream_backend>> g_console_log_sink;
 } // namespace Slic3r
 
 namespace Slic3r::AISlicer {
@@ -94,6 +99,21 @@ std::vector<std::pair<std::string, std::string>> query_params(const std::string&
     return out;
 }
 
+// `text` with %XX escapes decoded, and '+' as a space when `plus` (query values).
+std::string url_decode(const std::string& text, bool plus)
+{
+    std::string out;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(text[i + 2]))) {
+            out += char(std::stoi(text.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else
+            out += plus && text[i] == '+' ? ' ' : text[i];
+    }
+    return out;
+}
+
 } // namespace
 
 std::string redact_url(const std::string& url)
@@ -134,11 +154,16 @@ void add_url_secrets(const std::string& url)
 {
     const UrlParts u     = split_url(url);
     const size_t   colon = u.userinfo.find(':');
-    add_secret(u.userinfo.substr(0, colon));
+    // Each as written in the URL and decoded, since code that sends it may log either form.
+    auto add = [](const std::string& value, bool plus) {
+        add_secret(value);
+        add_secret(url_decode(value, plus));
+    };
+    add(u.userinfo.substr(0, colon), false);
     if (colon != std::string::npos)
-        add_secret(u.userinfo.substr(colon + 1));
+        add(u.userinfo.substr(colon + 1), false);
     for (const auto& param : query_params(u.query))
-        add_secret(param.second);
+        add(param.second, true);
 }
 
 std::string scrub(std::string text)
@@ -176,22 +201,29 @@ std::string scrub_log_line(std::string line)
 
 void install_log_scrubber()
 {
-    if (!g_log_sink)
-        return;
     namespace expr = boost::log::expressions;
-    // The line upstream writes (set_log_path_and_level), scrubbed.
-    const boost::log::formatter upstream =
-        expr::stream << "[" << expr::attr<boost::log::trivial::severity_level>("Severity") << "]\t"
-                     << expr::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S.%f") << "[Thread "
-                     << expr::attr<boost::log::attributes::current_thread_id::value_type>("ThreadID") << "]"
-                     << ":" << expr::smessage;
-    g_log_sink->set_formatter([upstream](const boost::log::record_view& rec, boost::log::formatting_ostream& strm) {
-        std::string                    line;
-        boost::log::formatting_ostream tmp(line);
-        upstream(rec, tmp);
-        tmp.flush();
-        strm << scrub_log_line(std::move(line));
-    });
+    // `upstream` writes the line, which is then scrubbed.
+    auto scrubbed = [](boost::log::formatter upstream) {
+        return [upstream](const boost::log::record_view& rec, boost::log::formatting_ostream& strm) {
+            std::string                    line;
+            boost::log::formatting_ostream tmp(line);
+            upstream(rec, tmp);
+            tmp.flush();
+            strm << scrub_log_line(std::move(line));
+        };
+    };
+    // The lines upstream writes (set_log_path_and_level): the file's, and the console's with spaces.
+    if (g_log_sink)
+        g_log_sink->set_formatter(scrubbed(expr::stream << "[" << expr::attr<boost::log::trivial::severity_level>("Severity") << "]\t"
+                                                        << expr::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S.%f")
+                                                        << "[Thread " << expr::attr<boost::log::attributes::current_thread_id::value_type>("ThreadID")
+                                                        << "]" << ":" << expr::smessage));
+    if (g_console_log_sink)
+        g_console_log_sink->set_formatter(
+            scrubbed(expr::stream << "[" << expr::attr<boost::log::trivial::severity_level>("Severity") << "]\t"
+                                  << expr::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S.%f") << " "
+                                  << "[Thread " << expr::attr<boost::log::attributes::current_thread_id::value_type>("ThreadID") << "]"
+                                  << ": " << expr::smessage));
 }
 
 std::string remote_filename(const std::string& name, const std::string& extension)
@@ -199,8 +231,18 @@ std::string remote_filename(const std::string& name, const std::string& extensio
     if (name.empty() || name.size() > 255 || name == "." || name == "..")
         throw ToolError("INVALID_ARGUMENT", "filename must be a file name of 1 to 255 bytes");
     for (const unsigned char c : name)
-        if (c < 0x20 || c == 0x7f || c == '/' || c == '\\')
-            throw ToolError("INVALID_ARGUMENT", "filename must be a plain file name, without folders or control characters");
+        if (c < 0x20 || c == 0x7f || std::string_view("/\\<>:\"|?*").find(char(c)) != std::string_view::npos)
+            throw ToolError("INVALID_ARGUMENT", "filename must be a plain file name, without folders, control characters or <>:\"|?*");
+    if (name.back() == '.' || name.back() == ' ')
+        throw ToolError("INVALID_ARGUMENT", "filename must not end with a dot or a space");
+    // Windows device names, alone or with any extension.
+    std::string stem = name.substr(0, name.find('.'));
+    std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+    while (!stem.empty() && stem.back() == ' ')
+        stem.pop_back();
+    const bool numbered = stem.size() == 4 && (stem.rfind("COM", 0) == 0 || stem.rfind("LPT", 0) == 0) && stem[3] >= '0' && stem[3] <= '9';
+    if (numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
+        throw ToolError("INVALID_ARGUMENT", "filename must not be a device name such as CON, NUL, COM1 or LPT1");
     const bool has_ext = name.size() >= extension.size() &&
                          std::equal(extension.rbegin(), extension.rend(), name.rbegin(),
                                     [](char a, char b) { return std::tolower((unsigned char) a) == std::tolower((unsigned char) b); });
@@ -208,6 +250,20 @@ std::string remote_filename(const std::string& name, const std::string& extensio
     if (out.size() > 255)
         throw ToolError("INVALID_ARGUMENT", "filename must be a file name of 1 to 255 bytes");
     return out;
+}
+
+std::string shorten_middle(const std::string& text, std::size_t max_chars)
+{
+    // Byte offsets where each UTF-8 character starts.
+    std::vector<std::size_t> starts;
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
+            starts.push_back(i);
+    if (starts.size() <= max_chars || max_chars < 3)
+        return text;
+    const std::size_t keep = max_chars - 1; // one character for the ellipsis
+    const std::size_t head = (keep + 1) / 2, tail = keep - head;
+    return text.substr(0, starts[head]) + "\xE2\x80\xA6" + text.substr(starts[starts.size() - tail]);
 }
 
 UploadJobs::~UploadJobs() { shutdown(); }
@@ -320,7 +376,13 @@ void UploadJobs::run(std::function<void()> body)
             ++it;
     auto done = std::make_shared<std::atomic<bool>>(false);
     m_threads.push_back({std::thread([body = std::move(body), done] {
-                             body();
+                             try {
+                                 body();
+                             } catch (const std::exception& e) { // an escaping exception would end the app
+                                 BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: upload thread: " << scrub(std::string(e.what()));
+                             } catch (...) {
+                                 BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: upload thread: unknown exception";
+                             }
                              done->store(true);
                          }),
                          done});

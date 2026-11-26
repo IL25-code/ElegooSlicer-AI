@@ -4,9 +4,9 @@
 #include "Registry.hpp"
 
 #include <boost/asio/buffer.hpp>
-#include <boost/asio/connect.hpp>
 #include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ip/udp.hpp>
 #include <boost/asio/read.hpp>
@@ -93,6 +93,8 @@ std::optional<Packet> take_packet(std::string& buffer)
         if ((byte & 0x80) == 0)
             break;
     }
+    if (length > max_packet)
+        throw std::runtime_error("MQTT: packet too large");
     const std::size_t start = i + 1;
     if (buffer.size() < start + length)
         return std::nullopt;
@@ -137,6 +139,69 @@ std::string make_client_id()
 
 json register_message(const std::string& client_id) { return {{"client_id", client_id}, {"request_id", client_id + "_req"}}; }
 
+namespace {
+
+const json& member(const json& object, const char* key)
+{
+    static const json none;
+    if (!object.is_object())
+        return none;
+    const auto it = object.find(key);
+    return it == object.end() ? none : *it;
+}
+
+const json& list_member(const json& object, const char* key)
+{
+    static const json empty = json::array();
+    const json&       v     = member(object, key);
+    return v.is_array() ? v : empty;
+}
+
+} // namespace
+
+int json_int(const json& object, const char* key, int fallback)
+{
+    const json& v = member(object, key);
+    if (!v.is_number_integer())
+        return fallback;
+    const long long n = v.get<long long>();
+    return n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max() ? fallback : int(n);
+}
+
+std::string json_text(const json& object, const char* key)
+{
+    const json& v = member(object, key);
+    return v.is_string() ? printer_text(v.get<std::string>()) : std::string();
+}
+
+std::string printer_text(std::string text)
+{
+    constexpr std::size_t limit = 200;
+    if (text.size() <= limit)
+        return text;
+    std::size_t cut = limit;
+    while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) // not inside a UTF-8 sequence
+        --cut;
+    text.resize(cut);
+    return text + "...";
+}
+
+bool valid_serial(const std::string& serial)
+{
+    return !serial.empty() && serial.size() <= 64 &&
+           std::all_of(serial.begin(), serial.end(), [](unsigned char c) { return std::isalnum(c) != 0; });
+}
+
+std::string ip_literal(const std::string& host)
+{
+    boost::system::error_code ec;
+    const auto                address = boost::asio::ip::make_address(host, ec);
+    if (ec)
+        throw ToolError("PRECONDITION_FAILED", "Set the printer's address to its IP address in the Connection dialog; AISlicer "
+                                               "does not look up host names for printer commands (" + printer_text(host) + ")");
+    return address.to_string();
+}
+
 std::string normalize_color(const std::string& color)
 {
     std::string hex = color;
@@ -180,19 +245,20 @@ const char* status_name(int status) { return status == 2 ? "loaded" : status == 
 std::vector<Tray> parse_trays(const json& result)
 {
     std::vector<Tray> out;
-    const json        list = result.value("canvas_info", json::object()).value("canvas_list", json::array());
-    for (const json& unit : list) {
-        const json connected = unit.value("connected", json(0));
-        if (!(connected.is_boolean() ? connected.get<bool>() : connected.is_number() && connected.get<int>() != 0))
+    for (const json& unit : list_member(member(result, "canvas_info"), "canvas_list")) {
+        const json& connected = member(unit, "connected");
+        if (!(connected.is_boolean() ? connected.get<bool>() : connected.is_number_integer() && connected.get<long long>() != 0))
             continue;
-        for (const json& t : unit.value("tray_list", json::array())) {
+        for (const json& t : list_member(unit, "tray_list")) {
+            if (!t.is_object())
+                continue;
             Tray tray;
-            tray.canvas_id = unit.value("canvas_id", 0);
-            tray.tray_id   = t.value("tray_id", 0);
-            tray.status    = t.value("status", 0);
-            tray.type      = t.value("filament_type", "");
-            tray.name      = t.value("filament_name", "");
-            tray.color     = normalize_color(t.value("filament_color", ""));
+            tray.canvas_id = json_int(unit, "canvas_id", 0);
+            tray.tray_id   = json_int(t, "tray_id", 0);
+            tray.status    = json_int(t, "status", 0);
+            tray.type      = json_text(t, "filament_type");
+            tray.name      = json_text(t, "filament_name");
+            tray.color     = normalize_color(json_text(t, "filament_color"));
             tray.usable    = (tray.status == 1 || tray.status == 2) && !tray.type.empty() && !tray.name.empty() && !tray.color.empty();
             out.push_back(tray);
         }
@@ -212,8 +278,9 @@ json trays_to_json(const std::vector<Tray>& trays)
 std::vector<FilamentUse> parse_color_map(const json& result)
 {
     std::vector<FilamentUse> out;
-    for (const json& c : result.value("color_map", json::array()))
-        out.push_back({c.value("t", 0), normalize_color(c.value("color", "")), c.value("name", "")});
+    for (const json& c : list_member(result, "color_map"))
+        if (c.is_object())
+            out.push_back({json_int(c, "t", 0), normalize_color(json_text(c, "color")), json_text(c, "name")});
     return out;
 }
 
@@ -349,12 +416,9 @@ std::optional<Discovery> parse_discovery(const std::string& reply)
         return std::nullopt;
     Discovery d;
     d.serial = sn->get<std::string>();
-    // The serial goes into MQTT topics, so nothing but letters and digits.
-    if (d.serial.empty() || d.serial.size() > 64 ||
-        !std::all_of(d.serial.begin(), d.serial.end(), [](unsigned char c) { return std::isalnum(c) != 0; }))
+    if (!valid_serial(d.serial))
         return std::nullopt;
-    if (const auto model = result.find("machine_model"); model != result.end() && model->is_string())
-        d.model = model->get<std::string>().substr(0, 128);
+    d.model             = json_text(result, "machine_model");
     d.lan_only          = flag(result, "lan_status");
     d.needs_access_code = flag(result, "token_status");
     return d;
@@ -362,15 +426,11 @@ std::optional<Discovery> parse_discovery(const std::string& reply)
 
 Discovery discover(const std::string& host, std::chrono::milliseconds timeout, std::uint16_t port)
 {
-    boost::asio::io_context        io;
-    boost::asio::ip::udp::socket   sock(io);
-    boost::asio::ip::udp::resolver resolver(io);
-    boost::system::error_code      ec;
-    const auto                     endpoints = resolver.resolve(boost::asio::ip::udp::v4(), host, std::to_string(port), ec);
-    if (ec || endpoints.empty())
-        throw ToolError("PRECONDITION_FAILED", "Cannot resolve the printer's address: " + ec.message());
+    boost::asio::io_context      io;
+    boost::asio::ip::udp::socket sock(io);
+    boost::system::error_code    ec;
     // A connected socket only receives datagrams from the printer.
-    sock.connect(*endpoints.begin(), ec);
+    sock.connect({boost::asio::ip::make_address(ip_literal(host)), port}, ec);
     if (ec)
         throw ToolError("PRECONDITION_FAILED", "Connection to the printer failed: " + ec.message());
     const Clock::time_point deadline = Clock::now() + timeout;
@@ -414,7 +474,13 @@ struct Session::Impl
     mqtt::Packet read(Clock::time_point deadline)
     {
         for (;;) {
-            if (auto p = mqtt::take_packet(buffer))
+            std::optional<mqtt::Packet> p;
+            try {
+                p = mqtt::take_packet(buffer);
+            } catch (const std::runtime_error& e) {
+                throw ToolError("PRECONDITION_FAILED", std::string("The printer sent a malformed reply (") + e.what() + ")");
+            }
+            if (p)
                 return *p;
             char        chunk[4096];
             std::size_t n = 0;
@@ -436,13 +502,18 @@ struct Session::Impl
             const mqtt::Packet p = read(deadline);
             if (p.type != 3)
                 continue;
-            const mqtt::Publish msg = mqtt::parse_publish(p);
+            mqtt::Publish msg;
+            try {
+                msg = mqtt::parse_publish(p);
+            } catch (const std::runtime_error& e) {
+                throw ToolError("PRECONDITION_FAILED", std::string("The printer sent a malformed reply (") + e.what() + ")");
+            }
             if (msg.packet_id != 0)
                 send(mqtt::puback_packet(msg.packet_id));
             if (msg.topic != topic)
                 continue;
             const json j = json::parse(msg.payload, nullptr, false);
-            if (!j.is_discarded() && match(j))
+            if (j.is_object() && match(j))
                 return j;
         }
     }
@@ -452,19 +523,13 @@ Session::Session(const std::string& host, const std::string& serial, const std::
                  std::uint16_t port)
     : m(std::make_unique<Impl>())
 {
-    if (serial.empty())
-        throw ToolError("PRECONDITION_FAILED", "The printer's serial number is unknown; run printer.test first");
+    if (!valid_serial(serial))
+        throw ToolError("PRECONDITION_FAILED", "The printer's serial number is unknown or invalid; run printer.test first");
     m->timeout   = timeout;
     m->client_id = make_client_id();
     m->prefix    = "elegoo/" + serial + "/";
-    boost::asio::ip::tcp::resolver resolver(m->io);
-    boost::system::error_code      ec;
-    const auto                     endpoints = resolver.resolve(host, std::to_string(port), ec);
-    if (ec)
-        throw ToolError("PRECONDITION_FAILED", "Cannot resolve the printer's address: " + ec.message());
-    m->run([&](auto done) {
-        boost::asio::async_connect(m->sock, endpoints, [done](const boost::system::error_code& e, const auto&) { done(e); });
-    }, Clock::now() + timeout);
+    const boost::asio::ip::tcp::endpoint endpoint(boost::asio::ip::make_address(ip_literal(host)), port);
+    m->run([&](auto done) { m->sock.async_connect(endpoint, [done](const boost::system::error_code& e) { done(e); }); }, Clock::now() + timeout);
 
     m->send(mqtt::connect_packet(m->client_id, "elegoo", access_code, 60));
     const mqtt::Packet ack = m->read(Clock::now() + timeout);
@@ -487,7 +552,7 @@ Session::Session(const std::string& host, const std::string& serial, const std::
     }
     m->send(mqtt::publish_packet(m->prefix + "api_register", register_message(m->client_id).dump(), m->pid()));
     const json reply = m->wait(m->prefix + request_id + "/register_response", [](const json&) { return true; });
-    const std::string error = reply.contains("error") && reply["error"].is_string() ? reply["error"].get<std::string>() : std::string();
+    const std::string error = json_text(reply, "error");
     if (error == "too many clients")
         throw ToolError("BUSY", "The printer serves too many clients; close the printer's panel or app and retry");
     if (error != "ok" && error != "already registered")
@@ -507,8 +572,11 @@ json Session::call(int method, const json& params)
 {
     const int id = m->next_id++;
     m->send(mqtt::publish_packet(m->prefix + m->client_id + "/api_request", json{{"id", id}, {"method", method}, {"params", params}}.dump(), m->pid()));
-    const json reply = m->wait(m->prefix + m->client_id + "/api_response", [id](const json& j) { return j.value("id", -1) == id; });
-    return reply.value("result", json::object());
+    const json reply = m->wait(m->prefix + m->client_id + "/api_response", [id](const json& j) { return json_int(j, "id", -1) == id; });
+    const auto it    = reply.find("result");
+    if (it == reply.end() || !it->is_object())
+        throw ToolError("PRECONDITION_FAILED", "The printer sent a malformed reply (no result object)");
+    return *it;
 }
 
 } // namespace cc2

@@ -44,9 +44,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <map>
 #include <memory>
-#include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -153,10 +152,12 @@ std::string http_serial(const std::string& print_host, const std::string& access
         .timeout_max(10)
         .on_complete([&](std::string body, unsigned) {
             const json j = json::parse(body, nullptr, false);
-            if (j.is_discarded() || j.value("error_code", -1) != 0)
+            if (!j.is_object() || cc2::json_int(j, "error_code", -1) != 0 || !j.contains("system_info"))
                 error = "The printer answered without its serial number";
-            else if (const json& sn = j.value("system_info", json::object()).value("sn", json()); sn.is_string())
-                serial = sn.get<std::string>();
+            else if (const std::string sn = cc2::json_text(j["system_info"], "sn"); cc2::valid_serial(sn))
+                serial = sn;
+            else
+                error = "The printer reported an invalid serial number";
         })
         .on_error([&](std::string, std::string err, unsigned status) {
             error = status == 401 || status == 403 ? "The printer refused the access code" : "Cannot reach the printer: " + err;
@@ -164,23 +165,6 @@ std::string http_serial(const std::string& print_host, const std::string& access
         .perform_sync();
     if (serial.empty())
         throw ToolError("PRECONDITION_FAILED", scrub(error.empty() ? std::string("The printer did not report its serial number") : error));
-    return serial;
-}
-
-// http_serial, cached per host and access code. Network.
-std::string cc2_serial(const std::string& print_host, const std::string& access_code)
-{
-    static std::mutex                         mutex;
-    static std::map<std::string, std::string> cache;
-    const std::string                         key = print_host + "|" + access_code;
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (auto it = cache.find(key); it != cache.end())
-            return it->second;
-    }
-    const std::string serial = http_serial(print_host, access_code);
-    std::lock_guard<std::mutex> lock(mutex);
-    cache[key] = serial;
     return serial;
 }
 
@@ -203,30 +187,34 @@ const char* const CLOUD_MODE = "The printer is in cloud mode (LAN-only mode is o
                                "commands over the local network. Turn on LAN-only mode in the printer's network settings "
                                "to use it from AISlicer; that mode likely disconnects the printer from the Elegoo cloud and app";
 
-// True when discovery reports cloud mode; false when it reports LAN-only mode or does not answer
-// (firmware without discovery), and the request itself decides. Network; not the UI thread.
-bool in_cloud_mode(const Cc2Target& t)
+// What discovery reports, or nothing when it does not answer (firmware without discovery, a host
+// name): the request itself decides then. Network; not the UI thread.
+std::optional<cc2::Discovery> discovery(const Cc2Target& t)
 {
     try {
-        return !cc2::discover(t.host).lan_only;
+        return cc2::discover(t.host);
     } catch (const ToolError&) {
-        return false;
+        return std::nullopt;
     }
 }
 
-// Refuses a printer in cloud mode, then fills in the serial number when ElegooLink did not know
-// it. Network; not the UI thread.
+// Refuses a printer in cloud mode and sets the serial number: the one discovery reports, which is
+// always the printer's at that address now, else ElegooLink's stored one, else /system/info's.
+// Network; not the UI thread.
 void ensure_serial(Cc2Target& t)
 {
-    if (in_cloud_mode(t))
+    const std::optional<cc2::Discovery> found = discovery(t);
+    if (found && !found->lan_only)
         throw ToolError("PRECONDITION_FAILED", CLOUD_MODE);
-    if (t.serial.empty())
-        t.serial = cc2_serial(t.print_host, t.access_code);
+    if (found)
+        t.serial = found->serial;
+    else if (!cc2::valid_serial(t.serial))
+        t.serial = http_serial(t.print_host, t.access_code);
 }
 
 void check_cc2_result(const json& result, const std::string& what)
 {
-    const int code = result.value("error_code", -1);
+    const int code = cc2::json_int(result, "error_code", -1);
     if (code != 0)
         throw ToolError("PRECONDITION_FAILED", what + ": " + cc2::error_text(code) + " (" + std::to_string(code) + ")", {{"error_code", code}});
 }
@@ -252,12 +240,12 @@ std::string cc2_start(const Cc2Target& target, const std::string& file, bool smo
     try {
         cc2::Session session(target.host, target.serial, target.access_code);
         const json   r    = session.call(1020, cc2::start_params(file, "local", smooth_plate, slot_map));
-        const int    code = r.value("error_code", -1);
+        const int    code = cc2::json_int(r, "error_code", -1);
         // 1026 (bed mesh missing) is a warning: the panel treats the print as started.
         if (code == 0 || code == 1026)
             return {};
         return cc2::error_text(code) + " (" + std::to_string(code) + ")";
-    } catch (const ToolError& e) {
+    } catch (const std::exception& e) { // it runs on the upload thread, where nothing may escape
         return e.what();
     }
 }
@@ -288,7 +276,7 @@ std::vector<cc2::FilamentUse> plate_uses(const json& slice)
 }
 
 json name_property() { return {{"type", "string"}, {"minLength", 1}, {"maxLength", 1024}}; }
-json job_id_property() { return {{"type", "integer"}, {"minimum", 1}}; }
+json job_id_property() { return {{"type", "integer"}, {"minimum", 1}, {"maximum", 9007199254740991LL}}; }
 json slot_map_property()
 {
     return {{"type", "array"},
@@ -364,7 +352,7 @@ ToolDef test_tool()
         if (cc2) {
             // The test checks the HTTP service uploads need. A printer in cloud mode has it off (the SDK
             // never uses the LAN path then), so discovery answers first instead of an HTTP timeout.
-            if (in_cloud_mode(target)) {
+            if (const auto found = discovery(target); found && !found->lan_only) {
                 out = {{"ok", false}, {"message", CLOUD_MODE}};
             } else {
                 try {
@@ -389,10 +377,12 @@ ToolDef test_tool()
 
 // What the person is asked before a print starts. `slice` is the plate's slice.result, or null for
 // a file already on the printer; `uses` and `slot_map` describe the CANVAS mapping, if any.
-wxString start_question(const std::string& printer, const std::string& file, const json& slice, const std::vector<cc2::FilamentUse>& uses = {},
-                        const json& slot_map = json())
+wxString start_question(const std::string& printer_name, const std::string& file_name, const json& slice,
+                        const std::vector<cc2::FilamentUse>& uses = {}, const json& slot_map = json())
 {
-    wxString q;
+    // Agent-chosen names are cut in the middle, so the question and the buttons always show.
+    const std::string printer = shorten_middle(printer_name, 80), file = shorten_middle(file_name, 80);
+    wxString          q;
     if (slice.is_null())
         // TRN %1% is a file name already on the printer, %2% the printer's name.
         q = GUI::format_wxstr(_L("An AI agent wants to print the file \"%1%\" that is already on the printer \"%2%\"."), file, printer);
@@ -477,7 +467,15 @@ ToolDef upload_tool()
                     throw ToolError("PRECONDITION_FAILED", "AISlicer cannot start prints on \"" + printer.name + "\" after an upload");
                 if (args.contains("slot_map") && !cc2)
                     throw ToolError("INVALID_ARGUMENT", "slot_map applies to printers with a CANVAS only");
-                index = use_plate(p, args);
+                {
+                    // A tool that is not read-only takes an undo step when it changes the project: here, the current plate (02 §8).
+                    const bool switches = args.contains("plate") && args["plate"].is_number() &&
+                                          args["plate"].get<int>() != p.get_partplate_list().get_curr_plate_index();
+                    std::optional<AutomationScope> scope;
+                    if (switches)
+                        scope.emplace(ctx, "printer.upload");
+                    index = use_plate(p, args);
+                }
                 if (!p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
                     throw ToolError("PRECONDITION_FAILED", "Plate " + std::to_string(index) + " is not sliced; call slice.start first");
                 slice = slice_result(p, index);
@@ -497,19 +495,22 @@ ToolDef upload_tool()
                 upload.storage     = args.value("storage", "");
                 if (upload.use_3mf)
                     upload.extended_info["plateindex"] = std::to_string(index + 1);
-                if (cc2 && want_start) {
+                if (cc2)
                     target = cc2_target(*job->printhost, printer.config);
+                if (cc2 && want_start) {
                     uses   = plate_uses(slice);
                     smooth = p.get_partplate_list().get_curr_plate()->get_bed_type(true) != btPTE;
                 }
                 return json();
             },
             ctx);
-        // The CANVAS mapping, before the person is asked, so the dialog can show it.
+        // The CANVAS mapping, before the person is asked, so the dialog can show it. A CC2 in cloud
+        // mode is refused before anything is written, with or without a start.
         if (cc2 && want_start) {
             ensure_serial(target);
             slot_map = cc2_slot_map(target, uses, args.value("slot_map", json()));
-        }
+        } else if (const auto found = cc2 ? discovery(target) : std::nullopt; found && !found->lan_only)
+            throw ToolError("PRECONDITION_FAILED", CLOUD_MODE);
         // The question, then the G-code.
         run_on_ui(
             [&] {
@@ -528,7 +529,10 @@ ToolDef upload_tool()
                 PrintHostUpload& upload = job->upload_data;
                 // A CC2 starts over MQTT after the upload; its upload ignores the post action.
                 upload.post_action = want_start && confirmed && !cc2 ? PrintHostPostUploadAction::StartPrint : PrintHostPostUploadAction::None;
-                boost::filesystem::create_directories(tmp_dir);
+                // A new folder with a random name: create_directory fails when it exists, so nothing
+                // planted there beforehand is written through. `name` is one checked path component.
+                if (!boost::filesystem::create_directory(tmp_dir))
+                    throw ToolError("INTERNAL", "The temporary upload folder exists already");
                 upload.source_path = tmp_dir / name;
                 AutomationScope scope(ctx);
                 if (upload.use_3mf) {
@@ -554,6 +558,7 @@ ToolDef upload_tool()
         const std::uint64_t id    = upload_jobs().add(printer_name, name, start);
         handed_over               = true;
         upload_jobs().run([id, job, tmp_dir, start, cc2, target, name, smooth, slot_map] {
+          try {
             upload_jobs().set_state(id, "uploading");
             std::string error;
             bool        ok = false;
@@ -589,6 +594,10 @@ ToolDef upload_tool()
                 upload_jobs().finish(id, "finished");
             }
             BOOST_LOG_TRIVIAL(info) << "AISlicer MCP: upload job " << id << " ended: " << upload_jobs().status(id)["state"].get<std::string>();
+          } catch (const std::exception& e) {
+            // A finished job ignores this; one left mid-way ends with the error instead of std::terminate.
+            upload_jobs().finish(id, "error", scrub(std::string("The upload job failed: ") + e.what()));
+          }
         });
 
         if (want_start && !confirmed)
@@ -690,7 +699,7 @@ ToolDef start_print_tool()
             {
                 cc2::Session session(target.host, target.serial, target.access_code);
                 const json   detail = session.call(1046, {{"storage_media", "local"}, {"filename", file}});
-                if (detail.value("error_code", -1) == 1021)
+                if (cc2::json_int(detail, "error_code", -1) == 1021)
                     throw ToolError("NOT_FOUND", "\"" + file + "\" is not on the printer");
                 check_cc2_result(detail, "Reading the file's details failed");
                 uses = cc2::parse_color_map(detail);

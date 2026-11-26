@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The RPC server and token file against a real Unix socket, or a named pipe on Windows
 // (docs/plan/08-core-protocol.md).
+#include <PrinterLogic.hpp>
 #include <Registry.hpp>
 #include <RpcServer.hpp>
 #include <Token.hpp>
@@ -100,6 +101,17 @@ Registry test_registry()
         throw ToolError(ctx.is_cancelled() ? "CANCELLED" : "TIMEOUT", "stopped");
     };
     r.add(wait);
+
+    // Errors that carry a known secret, as upstream host code puts URLs and replies in messages.
+    ToolDef leak;
+    leak.name         = "test.leak";
+    leak.input_schema = {{"type", "object"}, {"properties", {{"tool_error", {{"type", "boolean"}}}}}, {"additionalProperties", false}};
+    leak.run  = [](const json& args, CallContext&) -> ToolResult {
+        if (args.value("tool_error", false))
+            throw ToolError("PRECONDITION_FAILED", "refused Rpc-Secret-7731", {{"url", "http://h/?k=Rpc-Secret-7731"}});
+        throw std::runtime_error("upload to http://h/?k=Rpc-Secret-7731 failed");
+    };
+    r.add(leak);
 
     ToolDef progress;
     progress.name = "test.progress";
@@ -278,6 +290,20 @@ TEST_CASE("Invalid arguments fail with INVALID_ARGUMENT and the connection stays
     CHECK(bad["error"]["code"] == -32000);
     CHECK(bad["error"]["data"]["aislicer_code"] == "INVALID_ARGUMENT");
     CHECK(c.call(3, "test.echo", {{"text", "ok"}})["result"]["content"]["text"] == "ok");
+}
+
+TEST_CASE("Tool errors are scrubbed of known secrets", "[AISlicer]")
+{
+    add_secret("Rpc-Secret-7731");
+    Fixture f;
+    Client  c(f.socket_path);
+    c.hello();
+    const json internal = c.call(2, "test.leak");
+    CHECK(internal["error"]["data"]["aislicer_code"] == "INTERNAL");
+    CHECK(internal["error"]["message"] == "upload to http://h/?k=*** failed");
+    const json refused = c.call(3, "test.leak", {{"tool_error", true}});
+    CHECK(refused["error"]["message"] == "refused ***");
+    CHECK(refused["error"]["data"]["details"]["url"] == "http://h/?k=***");
 }
 
 TEST_CASE("An unknown tool is a method-not-found error", "[AISlicer]")

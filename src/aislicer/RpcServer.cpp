@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "RpcServer.hpp"
 
+#include "PrinterLogic.hpp"
 #include "Registry.hpp"
 #include "Token.hpp"
 
@@ -89,9 +90,11 @@ json rpc_error(const json& id, int code, const std::string& message, json data =
     return {{"jsonrpc", "2.0"}, {"id", id}, {"error", std::move(err)}};
 }
 
+// Every tool error passes scrub(), so no tool can leak a printer secret through an exception text
+// (upstream host code puts URLs and replies into its messages).
 json tool_error(const json& id, const std::string& code, const std::string& message, const json& details, const json& diagnostics)
 {
-    return rpc_error(id, -32000, message, {{"aislicer_code", code}, {"details", details}, {"diagnostics", diagnostics}});
+    return rpc_error(id, -32000, scrub(message), {{"aislicer_code", code}, {"details", scrub(details)}, {"diagnostics", scrub(diagnostics)}});
 }
 
 // True when `text` nests arrays and objects deeper than `limit`. Checked before parsing, because
@@ -341,7 +344,7 @@ struct RpcSession : std::enable_shared_from_this<RpcSession>
             } catch (const ToolError& e) {
                 reply = tool_error(id, e.code(), e.what(), e.details(), ctx->diagnostics);
             } catch (const std::exception& e) {
-                BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: " << tool.name << " failed: " << e.what();
+                BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: " << tool.name << " failed: " << scrub(std::string(e.what()));
                 reply = tool_error(id, "INTERNAL", e.what(), json::object(), ctx->diagnostics);
             }
             boost::asio::post(self->srv.io, [self, key, reply = std::move(reply)]() {

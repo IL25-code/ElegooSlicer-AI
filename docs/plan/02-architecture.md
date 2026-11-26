@@ -317,27 +317,52 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
 - **CC2 over the local network.** The upload is upstream's `ElegooLink`. The start is AISlicer's
   (`src/aislicer/Cc2Lan.*`, DECISIONS.md #22): one short MQTT session per step (connect to port
   1883 as `elegoo` with the access code, subscribe to the client's reply topics, register, call,
-  disconnect), so no heartbeat is needed. The serial number in every topic comes from the printer's
-  `GET /system/info`, the request ElegooLink's connection test makes; AISlicer makes it itself, off
-  the UI thread with timeouts (upstream's test writes the number into the app config, so it may only
-  run on the UI thread, where a printer that never answers would freeze AISlicer), and keeps the
-  number in memory. In the printer's default cloud mode it serves nothing on the local network:
-  HTTP on port 80 is off, and its MQTT broker takes the access code but nothing answers registration
-  or requests there (the SDK never uses the LAN path for a printer in cloud mode). UDP discovery
-  (`{"id":0,"method":7000}` to port 52700) still answers with `lan_status`, so every CC2 step asks
-  it first (a 3 s timeout, one reply of at most 4 KB from the printer's own address) and refuses a
-  printer in cloud mode with a message that names LAN-only mode; `printer.test` reports the same
-  as a failed test. Without a discovery reply the request itself decides. The CANVAS trays are
-  read before the confirmation so the dialog shows which tray feeds which filament. The session runs on the tool's pool thread or the upload thread, never on
-  the UI thread, with a 10 s timeout per step.
+  disconnect), so no heartbeat is needed. In the printer's default cloud mode it serves nothing on
+  the local network: HTTP on port 80 is off, and its MQTT broker takes the access code but nothing
+  answers registration or requests there (the SDK never uses the LAN path for a printer in cloud
+  mode). UDP discovery (`{"id":0,"method":7000}` to port 52700) still answers with `lan_status`
+  and the serial number, so every CC2 step asks it first (a 3 s timeout, one reply of at most 4 KB
+  from the printer's own address) and refuses a printer in cloud mode, a plain upload included,
+  with a message that names LAN-only mode; `printer.test` reports the same as a failed test. The
+  serial number in every topic is the one discovery reports, which is always the printer's at
+  that address now; without a discovery reply it is ElegooLink's stored one, else the printer's
+  `GET /system/info` (the request ElegooLink's test makes, made by AISlicer off the UI thread with
+  timeouts, since upstream's test writes the app config and may only run on the UI thread, where a
+  printer that never answers would freeze AISlicer). A serial number is used only when it is 1 to
+  64 letters and digits, so it cannot widen a topic with `+` or `#`. The printer's address must be
+  an IP address: host names are refused rather than resolved, because a lookup has no timeout the
+  step could bound. The CANVAS trays are read before the confirmation so the dialog shows which
+  tray feeds which filament. The session runs on the tool's pool thread or the upload thread, never
+  on the UI thread, with a 10 s timeout per step.
+- **Printer input is untrusted.** MQTT packets above 1 MiB are refused before they are read, and
+  malformed packets end the step with `PRECONDITION_FAILED`. Printer JSON is read through
+  `cc2::json_int`/`json_text`, which give a default for a missing or mistyped field or a value that
+  is not an object; a reply without a `result` object is an error. Printer strings are cut to 200
+  bytes at a UTF-8 boundary before they reach a message. Nothing thrown on an upload thread
+  escapes it: the job ends in `error`, and `UploadJobs` catches anything left so no exception
+  reaches `std::terminate`.
 - **Printer secrets.** API keys, passwords, access codes and the user info and query values of host
-  URLs are collected from every printer preset when MCP starts and whenever a printer tool reads
-  the presets. Printer tool results pass `scrub()`, which replaces each of them with `***`, and the
-  application log file sink gets a formatter that writes upstream's line format scrubbed the same
-  way, because upstream host code logs URLs (the CC2 info URL carries `?X-Token=`). `printer.list`
-  returns URLs through `redact_url`. Values shorter than 4 characters are not scrubbed.
+  URLs, each as written and URL-decoded, are collected from every printer preset when MCP starts,
+  whenever a printer tool reads the presets, and when the EventHub sees the edited printer preset
+  change (a value saved in the Connection dialog is scrubbed within 400 ms). A key typed into the
+  Connection dialog and used by its Test button before it reaches the preset is not known yet;
+  only the key-based masking below covers it. Every tool error passes `scrub()` in `RpcServer`
+  (message, details and diagnostics), as do printer tool results, which replaces each secret with
+  `***`. The log sinks (the file, and the console in builds with `SLIC3R_CONSOLE_LOG`) get a
+  formatter that writes upstream's line format scrubbed the same way and masks the rest of any
+  line naming `printhost_apikey`, `printhost_password` or `print_host`. `GUI_App` installs it right
+  after the log file opens, before presets load, because upstream logs preset values (credentials
+  included) at debug level while loading and host code logs URLs (the CC2 info URL carries
+  `?X-Token=`). `printer.list` returns URLs through `redact_url`. Values shorter than 4 characters
+  are not scrubbed.
 - **Confirmation dialogs** (`confirm_with_human`) put the keyboard focus on No: Orca's `MsgDialog`
-  focuses Yes whatever `wxNO_DEFAULT` says, and a stray Enter or Space must not accept.
+  focuses Yes whatever `wxNO_DEFAULT` says, and a stray Enter or Space must not accept. The start
+  question cuts the agent-chosen printer and file names to 80 characters in the middle, so the
+  question and the buttons always show.
+- **Upload files.** The G-code is written to a new temporary folder with a random name
+  (`create_directory` fails when it exists), under the remote file name, which is one path
+  component that is also a valid Windows file name (no `<>:"|?*`, no trailing dot or space, no
+  device name such as `CON` or `COM1`).
 - **Audit log.** Every mutating call is appended to `<datadir>/aislicer/audit.log` (tool, arguments
   with paths, result code, client id).
 
@@ -385,6 +410,9 @@ Every successful result also carries `diagnostics[]` (captured prompts and warni
   revert. `project.undo`/`project.redo` call `Plater::undo/redo`.
 - Read-only tools never snapshot. Selection changes made only to address objects use
   `SnapshotType::Selection` or none.
+- Printer tools: `printer.upload` takes `AI: printer.upload` when it switches the current plate
+  (its `plate` argument); otherwise it, `printer.start_print` and `printer.cancel_upload` change
+  only the printer, which the undo stack cannot reach, so they take no snapshot.
 
 ## 9. Events and notifications
 

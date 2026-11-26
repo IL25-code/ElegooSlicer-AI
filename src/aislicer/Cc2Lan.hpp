@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -38,8 +39,10 @@ struct Packet
     std::uint8_t flags = 0;
     std::string  body;
 };
+// The largest packet a client accepts; printer replies are a few kilobytes.
+constexpr std::size_t max_packet = 1 << 20;
 // Takes one whole packet off the front of `buffer`; nullopt while it is still incomplete. Throws
-// std::runtime_error for a malformed length.
+// std::runtime_error for a malformed length or one above max_packet.
 std::optional<Packet> take_packet(std::string& buffer);
 
 struct Publish
@@ -52,6 +55,18 @@ Publish parse_publish(const Packet& packet);
 } // namespace mqtt
 
 namespace cc2 {
+
+// Printer JSON, read defensively: a missing or mistyped field, or a value that is not an object,
+// gives the fallback. Strings are cut to printer_text's bound.
+int         json_int(const json& object, const char* key, int fallback);
+std::string json_text(const json& object, const char* key);
+// Text that came from the printer, cut to at most 200 bytes at a UTF-8 boundary ("..." added).
+std::string printer_text(std::string text);
+// A serial number fit for MQTT topics: 1 to 64 letters and digits (no '+', '#' or '/').
+bool valid_serial(const std::string& serial);
+// The printer's address as an IP address. Host names are refused rather than resolved, since a
+// lookup cannot be bounded by the step's timeout. Throws ToolError PRECONDITION_FAILED.
+std::string ip_literal(const std::string& host);
 
 // "1_PC_" and four random digits, as the SDK names its clients.
 std::string make_client_id();

@@ -13,10 +13,10 @@
 //! use a Moonraker that is already running instead.
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -55,6 +55,22 @@ fn wait_until(what: &str, timeout: Duration, mut ready: impl FnMut() -> bool) {
         assert!(started.elapsed() < timeout, "timed out waiting for {what}");
         thread::sleep(Duration::from_millis(250));
     }
+}
+
+/// A CC2 in cloud mode as discovery shows it: answers `{"id":0,"method":7000}` on UDP 127.0.0.1:52700
+/// with lan_status 0 until `stop` is set; nothing else of the printer exists.
+fn fake_cloud_cc2(stop: Arc<AtomicBool>) -> thread::JoinHandle<()> {
+    let socket = UdpSocket::bind("127.0.0.1:52700").expect("UDP port 52700 is free for the fake CC2");
+    socket.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+    thread::spawn(move || {
+        let mut buf = [0u8; 512];
+        while !stop.load(Ordering::Relaxed) {
+            if let Ok((_, from)) = socket.recv_from(&mut buf) {
+                let reply = r#"{"id":0,"result":{"host_name":"Centauri Carbon 2","lan_status":0,"machine_model":"Centauri Carbon 2","sn":"E2EFAKE0001","token_status":1}}"#;
+                let _ = socket.send_to(reply.as_bytes(), from);
+            }
+        }
+    })
 }
 
 /// Docker; on Windows it runs inside the default WSL distribution (docs/plan/06-build-ci.md).
@@ -242,7 +258,13 @@ fn m5_printers() {
     // Nothing listens on port 9: its test fails and logs the URL.
     other["print_host"] = json!(format!("http://e2euser:{password}@127.0.0.1:9/?token={query_secret}"));
     other["printhost_password"] = json!(password);
-    let app = App::start("m5_printers", &[("machine", machine), ("machine", other)]);
+    // A CC2 as ElegooLink sees one (host type and model), at the fake discovery's address.
+    let mut cc2 = presets()[0].1.clone();
+    cc2["name"] = json!("E2E CC2");
+    cc2["host_type"] = json!("elegoolink");
+    cc2["printer_model"] = json!("Elegoo Centauri Carbon 2");
+    cc2["print_host"] = json!("127.0.0.1");
+    let app = App::start("m5_printers", &[("machine", machine), ("machine", other), ("machine", cc2)]);
     let mut s = Session { app, results: Vec::new() };
 
     // printer.list: both printers, URLs without credentials.
@@ -344,6 +366,32 @@ fn m5_printers() {
     assert_eq!(st["started"], true);
     wait_until("the uploaded print to start", Duration::from_secs(30), || print_stats(&addr)["filename"] == "e2e_started.gcode");
     http(&addr, "POST", "/printer/print/cancel");
+
+    // printer.upload switching the current plate is one undo step (02 §8).
+    s.ok("plates_add", json!({}));
+    let history = |s: &mut Session| s.ok("project_history", json!({}))["undo"].as_array().unwrap().clone();
+    let before = history(&mut s);
+    let r = s.ok("printer_upload", json!({"name": "E2E Printer", "plate": 0, "filename": "e2e_plate0"}));
+    assert_eq!(s.wait_upload(&r["job_id"]).0["state"], "finished");
+    let after = history(&mut s);
+    assert_eq!(after.first(), Some(&json!("AI: printer.upload")), "{after:?}");
+    assert_eq!(after.len(), before.len() + 1, "{after:?}");
+
+    // A CC2 in cloud mode: every printer tool says so at once, a plain upload included.
+    let stop = Arc::new(AtomicBool::new(false));
+    let fake = fake_cloud_cc2(stop.clone());
+    let t = s.ok("printer_test", json!({"name": "E2E CC2"}));
+    assert_eq!(t["ok"], false);
+    assert!(t["message"].as_str().unwrap().contains("cloud mode"), "{t}");
+    let r = s.call("printer_slots", json!({"name": "E2E CC2"}));
+    assert!(r.is_error && r.body["message"].as_str().unwrap().contains("cloud mode"), "{}", r.body);
+    s.ok("presets_select", json!({"preset_type": "printer", "name": "E2E CC2"}));
+    s.ok("slice_start", json!({}));
+    s.ok("slice_wait", json!({}));
+    let r = s.call("printer_upload", json!({"name": "E2E CC2", "filename": "e2e_cloud"}));
+    assert!(r.is_error && r.body["message"].as_str().unwrap().contains("cloud mode"), "{}", r.body);
+    stop.store(true, Ordering::Relaxed);
+    fake.join().unwrap();
 
     // No secret in any tool result or log line.
     let logs = app_log(&s.app.run) + &std::fs::read_to_string(s.app.run.dir.join("app.log")).unwrap_or_default();

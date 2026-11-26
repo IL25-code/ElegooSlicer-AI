@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -46,9 +47,13 @@ std::string scrub_log_line(std::string line);
 void install_log_scrubber();
 
 // A remote file name for an upload: one path component, no control characters, at most 255
-// bytes; `extension` is appended when the name does not already end with it. Throws ToolError
-// INVALID_ARGUMENT.
+// bytes, and a valid Windows file name too (it is written to a temporary folder first: no
+// <>:"|?*, no trailing dot or space, no device name such as CON or COM1); `extension` is
+// appended when the name does not already end with it. Throws ToolError INVALID_ARGUMENT.
 std::string remote_filename(const std::string& name, const std::string& extension);
+// `text` cut to at most `max_chars` characters (UTF-8) by replacing its middle with an ellipsis,
+// so both ends stay readable.
+std::string shorten_middle(const std::string& text, std::size_t max_chars);
 
 // Uploads an agent started, by id. States: queued -> uploading -> [starting ->] finished, or
 // error / cancelled before that. Thread safe; ids start at 1.

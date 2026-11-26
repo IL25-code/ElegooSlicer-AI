@@ -92,9 +92,8 @@ fn proxy(upstream: String, rate: Arc<AtomicU64>) -> u16 {
                     if n == 0 || s_out.write_all(&buf[..n]).is_err() {
                         break;
                     }
-                    let r = rate.load(Ordering::Relaxed);
-                    if r > 0 {
-                        thread::sleep(Duration::from_millis(n as u64 * 1000 / r));
+                    if let Some(ms) = (n as u64 * 1000).checked_div(rate.load(Ordering::Relaxed)) {
+                        thread::sleep(Duration::from_millis(ms));
                     }
                 }
                 let _ = s_out.shutdown(Shutdown::Write);

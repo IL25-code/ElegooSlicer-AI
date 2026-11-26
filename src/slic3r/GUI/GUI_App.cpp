@@ -7,6 +7,7 @@
 #include "libslic3r/Platform.hpp"
 #include "GUI_App.hpp"
 #include "aislicer/Service.hpp" // AISlicer
+#include "aislicer/PrinterLogic.hpp" // AISlicer
 #include "BBLTopbar.hpp"
 #include "Shortcuts.hpp"
 #include "DeviceCore/DevConfigUtil.h"
@@ -2803,6 +2804,7 @@ void GUI_App::init_app_config()
 #else
     set_log_path_and_level(log_filename, 3);
 #endif
+    AISlicer::install_log_scrubber(); // AISlicer: before presets load and log their credentials
 
     BOOST_LOG_TRIVIAL(info) << boost::format("gui mode, Current OrcaSlicer Version %1% build %2%") % SoftFever_VERSION % build_commit_label;
 

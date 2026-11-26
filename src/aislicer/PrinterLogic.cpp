@@ -160,6 +160,20 @@ json scrub(json value)
     return value;
 }
 
+std::string scrub_log_line(std::string line)
+{
+    line = scrub(std::move(line));
+    size_t cut = std::string::npos;
+    for (const char* key : {"printhost_apikey", "printhost_password", "print_host"})
+        cut = std::min(cut, line.find(key));
+    if (cut != std::string::npos) {
+        const size_t end = line.find_first_not_of("abcdefghijklmnopqrstuvwxyz_", cut);
+        if (end != std::string::npos)
+            line = line.substr(0, end) + " ***";
+    }
+    return line;
+}
+
 void install_log_scrubber()
 {
     if (!g_log_sink)
@@ -176,7 +190,7 @@ void install_log_scrubber()
         boost::log::formatting_ostream tmp(line);
         upstream(rec, tmp);
         tmp.flush();
-        strm << scrub(std::move(line));
+        strm << scrub_log_line(std::move(line));
     });
 }
 

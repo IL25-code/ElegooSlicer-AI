@@ -166,3 +166,14 @@ TEST_CASE("Upload job threads run and shutdown cancels and joins them", "[AISlic
     CHECK(saw_cancel.load());
     CHECK(jobs.status(id)["state"] == "cancelled");
 }
+
+TEST_CASE("scrub_log_line masks what follows a printer credential key", "[AISlicer][PrinterLogic]")
+{
+    // Upstream's debug line while presets load, before any secret is known.
+    CHECK(scrub_log_line("update_diff_values_to_child_config change key printhost_apikey from base_value  to child's value Zq81k") ==
+          "update_diff_values_to_child_config change key printhost_apikey ***");
+    CHECK(scrub_log_line("key print_host_webui value http://u:p@h") == "key print_host_webui ***");
+    CHECK(scrub_log_line("change key layer_height from 0.2 to 0.3") == "change key layer_height from 0.2 to 0.3");
+    add_secret("Known-Secret-5521");
+    CHECK(scrub_log_line("token Known-Secret-5521") == "token ***");
+}

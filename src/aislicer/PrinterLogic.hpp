@@ -37,8 +37,12 @@ void add_url_secrets(const std::string& url);
 std::string scrub(std::string text);
 // The same for every string in `value`.
 json scrub(json value);
+// A log line scrubbed: known secrets replaced, and everything after the name of a printer
+// credential key (printhost_apikey, printhost_password, print_host) replaced by "***", since upstream
+// logs preset values at debug level while presets load, before any secret is known.
+std::string scrub_log_line(std::string line);
 // Replaces the formatter of the application's log file sink with one that writes the same line
-// with secrets scrubbed. Call after the sink exists (GUI_App sets it up before MCP starts).
+// through scrub_log_line. GUI_App calls it right after the sink exists, before presets load.
 void install_log_scrubber();
 
 // A remote file name for an upload: one path component, no control characters, at most 255

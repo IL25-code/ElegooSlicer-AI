@@ -31,6 +31,7 @@ git diff --stat <upstream base> -- . ':!docs' ':!src/aislicer' ':!tests/aislicer
 | `src/slic3r/CMakeLists.txt` | `add_subdirectory(../aislicer)` after `libslic3r_gui` | Builds `aislicer_core` and adds the GUI glue to `libslic3r_gui` |
 | `tests/CMakeLists.txt` | `add_subdirectory(aislicer)` | Unit tests |
 | `src/slic3r/GUI/GUI_App.cpp` | include `aislicer/Service.hpp`; `AISlicer::start()` after `post_init()`; `AISlicer::stop()` first in `OnExit` | Starts and stops the RPC server (gated on `AISLICER_MCP=1`) |
+| `src/slic3r/GUI/GUI_App.cpp` | include `aislicer/PrinterLogic.hpp`; `AISlicer::install_log_scrubber()` right after `set_log_path_and_level` | Upstream logs preset values, printer credentials included, at debug level while presets load; the scrubber must be in place first, whether or not MCP runs |
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | public `Plater::export_gcode_to(path)` | `export_gcode()` without its file dialog: the same early returns (including the invalid-configuration check of `update_restart_background_process`), export status and `priv::export_gcode` call (an option A extraction, 02 §1.2) |
 | `src/slic3r/GUI/GLCanvas3D.hpp` | declaration of `GLCanvas3D::render_offscreen(w, h, rgba)` | Offscreen capture for `render.*`. The body is in `src/aislicer/render/CanvasCapture.cpp`: as a member it can call the private `_render_scene()`, and no upstream source file changes ([spike](spikes/preview-capture.md)) |
 | `src/slic3r/GUI/Plater.hpp`, `Plater.cpp` | `Plater::export_stl` takes an optional `path` (a folder for `multi_stls`), used instead of its file dialog | `model.export_stl` writes where the agent says, through the same export code |
@@ -98,5 +99,8 @@ These upstream behaviours are used as they are:
   The log scrubber replaces the formatter of `Slic3r::g_log_sink` (`libslic3r/utils.cpp`, external
   linkage but no header, so `src/aislicer/PrinterLogic.cpp` declares it) with the same line format
   plus scrubbing; a rename shows up as a link error, a format change upstream needs the copy updated.
+  Besides known secrets it masks the rest of any line naming `printhost_apikey`,
+  `printhost_password` or `print_host`, which covers `update_diff_values_to_child_config`'s debug
+  line (`PrintConfig.cpp`) logged before any secret is known.
 - **Change notifications**: a `wxTimer` in the EventHub compares the undo stack and the preset
   selection with the last look (02 §9).

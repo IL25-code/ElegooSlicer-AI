@@ -260,11 +260,12 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   with mode 0600 (on Windows `%APPDATA%\AISlicer\aislicer\mcp_token`, file and folder with a
   protected DACL that names the user only; an existing one must be owned by the user, grant no
   other account anything, and be no reparse point). Compared in constant time. Never logged, never in the repo (`.gitignore` rules in
-  07-repo-and-branding.md). Rotatable from the AISlicer preferences.
-- **Kill switch.** MCP is off until enabled in preferences or with the environment variable
+  07-repo-and-branding.md). To rotate it, close AISlicer and delete the file; the next start
+  creates a new one (`load_or_create_token`). A rotate button in the preferences is not built yet.
+- **Kill switch.** MCP is off unless AISlicer starts with the environment variable
   `AISLICER_MCP=1` (an environment variable avoids adding a CLI option to upstream's option table in
-  `PrintConfig.cpp`). A status icon
-  shows when an agent is connected, and a menu item disconnects all clients.
+  `PrintConfig.cpp`). Not built yet: a preferences switch, a status icon that shows when an agent
+  is connected, and a menu item that disconnects all clients.
 - **Filesystem.** Read paths (import) and write paths (export, save) are checked against an allowlist
   of roots (default: the user's home, minus dot-directories and the AISlicer data dir). Paths are
   canonicalised before the check, which resolves symlinks and, on Windows, junctions. Overwrites

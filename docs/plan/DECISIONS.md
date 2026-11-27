@@ -17,7 +17,7 @@ sentence decided from what was interpreted or defaulted; anything marked *assume
 | 9 | Binary name | `aislicer` on Linux. | owner (recommendation accepted) | 07-repo-and-branding.md |
 | 10 | Icon | Upstream icon kept as a placeholder until a real one exists; upstream notices kept. | assumed (no recommendation was made) | 07-repo-and-branding.md |
 | 11 | Agent clients | Claude Code first (stdio). No TCP listener in v1. | assumed (no recommendation was made) | 02-architecture.md §4 |
-| 12 | Path allowlist | Home directory minus dot-directories, configurable in preferences. | assumed (no recommendation was made) | 02-architecture.md §6 |
+| 12 | Path allowlist | Home directory minus dot-directories, configurable in preferences (the preferences setting is not built yet; the home directory is fixed). | assumed (no recommendation was made) | 02-architecture.md §6 |
 | 13 | CI | Hybrid: self-hosted runner on the dev machine for C++ build and E2E; hosted runners only for cheap jobs. | owner (recommendation accepted) | 06-build-ci.md |
 | 14 | Distribution | Private use only for now. Revisit AGPL source-offer setup before anyone else gets a binary. | assumed (no recommendation was made) | 07-repo-and-branding.md |
 | 15 | Remaining gizmos | After v1 (M6+), in the order needed. | assumed (proposed, not asked) | 01-feasibility.md |

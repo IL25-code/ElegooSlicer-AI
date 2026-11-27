@@ -13,3 +13,6 @@
 
 # OCCT BRep fixtures, kept byte for byte as OCCT wrote them.
 *.brep -text
+
+# Vendored third-party plugin, kept byte for byte so it matches the hash in its NOTICE.
+resources/plugins/** -text

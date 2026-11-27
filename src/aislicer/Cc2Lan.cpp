@@ -202,21 +202,6 @@ std::string ip_literal(const std::string& host)
     return address.to_string();
 }
 
-bool is_loopback(const std::string& host)
-{
-    std::string name = host;
-    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    if (name == "localhost" || name == "localhost.")
-        return true;
-    boost::system::error_code ec;
-    const auto                address = boost::asio::ip::make_address(host, ec);
-    if (ec)
-        return false;
-    if (address.is_v6() && address.to_v6().is_v4_mapped())
-        return boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, address.to_v6()).is_loopback();
-    return address.is_loopback();
-}
-
 std::string normalize_color(const std::string& color)
 {
     std::string hex = color;

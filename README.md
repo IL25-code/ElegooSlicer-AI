@@ -125,7 +125,3 @@ AISlicer is not affiliated with or endorsed by OrcaSlicer, Bambu Lab, Prusa Rese
   generator (GPL-3.0), itself adapted from Sineos' generator for Marlin (GPL-3.0).
 - The **Bambu networking plugin** is based on non-free libraries from Bambu Lab. It is optional
   and provides extended functions for Bambu Lab printers.
-- The **Elegoo CC2 Cloud plugin** in `resources/plugins/elegoo-cc2-cloud/` is by 0xpraet0rian and
-  is **not** AGPL: it is under the PolyForm Noncommercial License 1.0.0 (personal and
-  non-commercial use only). It is optional and installed by hand
-  ([notice](resources/plugins/elegoo-cc2-cloud/NOTICE.md)).

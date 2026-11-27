@@ -109,7 +109,7 @@ The agent cannot read these values or change where prints go.
 | Printer | Notes |
 |---|---|
 | Klipper with **Moonraker**, **OctoPrint**, **PrusaLink**, and the other print hosts OrcaSlicer supports | Upload. Starting the print right after the upload works where the host supports it (`printer.list` shows `can_start`). Starting a file that is already on the printer works with Moonraker. |
-| **Elegoo Centauri Carbon 2** | Upload and start over the local network, with automatic CANVAS tray matching. The printer must be in **LAN-only mode** (printer screen → network settings). In the default cloud mode it accepts nothing over the local network, and AISlicer says so. For cloud mode, see [Elegoo cloud](#elegoo-cloud-the-cc2-cloud-plugin): you print from AISlicer's Print button, not through the agent. |
+| **Elegoo Centauri Carbon 2** | Upload and start over the local network, with automatic CANVAS tray matching. The printer must be in **LAN-only mode** (printer screen → network settings). In the default cloud mode it accepts nothing over the local network, and AISlicer says so. |
 | Bambu Lab printers | Not supported by the agent tools |
 
 ### How a print starts
@@ -122,32 +122,6 @@ The agent cannot read these values or change where prints go.
    uploaded but not started.
 
 No setting or tool argument can skip this dialog.
-
-### Elegoo cloud: the CC2 Cloud plugin
-
-To print to a CC2 that stays in cloud mode, AISlicer includes the third-party
-[Elegoo CC2 Cloud plugin](https://github.com/0xpraet0rian/orca-elegoo-cc2-cloud) (Windows only,
-experimental, [PolyForm Noncommercial license](../../resources/plugins/elegoo-cc2-cloud/NOTICE.md)).
-It signs in to your Elegoo account and sends files through Elegoo's cloud.
-
-1. **Preferences → Developer → Experimental Features**: turn on *Use printer agents instead of
-   print hosts*.
-2. **Plugins → Install local plugin**: pick
-   `resources\plugins\elegoo-cc2-cloud\elegoo_cc2_cloud_win_x86_64.py` in AISlicer's folder and
-   accept the permission dialog.
-3. In the CC2 printer preset, set **Printer Agent** to *Elegoo CC2 (cloud)*.
-4. Open the **Elegoo CC2** tab and press **Sign in with Elegoo**. Close ElegooSlicer first: the
-   account allows one cloud session at a time.
-5. Add a physical printer next to the printer name: **Host Type** *Elegoo Link*, **Hostname**
-   `127.0.0.1:47890`, **API key**: the key shown in the plugin's **Guide** (button in the Elegoo CC2
-   tab). *Test* should succeed. The bridge refuses anything sent without that key, so other programs
-   on this PC cannot start prints through it.
-6. Slice and press **Print**. The plugin uploads the file and **starts the print by itself**
-   (turn that off with *Start after Orca upload* in its tab).
-
-Because the plugin starts every file it receives, **AI agents cannot upload to it**:
-`printer.upload` refuses a CC2 whose address is `127.0.0.1` or `localhost`. Print from the
-Print button yourself.
 
 ## Safety: what asks you first
 
@@ -225,9 +199,7 @@ AISlicer is still slicing, exporting or arranging, or several uploads are alread
 agent can wait for the job (`slice.wait`) or cancel it (`slice.cancel`).
 
 **The CC2 says it is in cloud mode.**
-Turn on LAN-only mode on the printer, or print through Elegoo's cloud with the
-[CC2 Cloud plugin](#elegoo-cloud-the-cc2-cloud-plugin). See
-[Printing](#printing).
+Turn on LAN-only mode on the printer. See [Printing](#printing).
 
 **Linux: AISlicer stops at "Switching language failed".**
 Generate the locale: `sudo locale-gen en_US.UTF-8`.

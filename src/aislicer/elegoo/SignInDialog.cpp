@@ -8,6 +8,7 @@
 // carries the tokens. Page messages are never logged: report.userInfo holds the tokens.
 #include "ElegooCloud.hpp"
 
+#include "../Cc2Lan.hpp"
 #include "../PrinterLogic.hpp"
 #include "CloudAccount.hpp"
 #include "CloudService.hpp"
@@ -19,6 +20,7 @@
 #include <slic3r/GUI/GUI.hpp>
 #include <slic3r/GUI/GUI_App.hpp>
 #include <slic3r/GUI/I18N.hpp>
+#include <slic3r/GUI/format.hpp>
 #include <slic3r/GUI/Widgets/WebView.hpp>
 
 #include <boost/algorithm/string/case_conv.hpp>
@@ -146,18 +148,12 @@ private:
     // handler.
     void on_message(wxWebViewEvent& event)
     {
+        const wxString url = event.GetURL().empty() ? m_browser->GetCurrentURL() : event.GetURL();
         try {
-            handle(into_u8(event.GetString()));
-        } catch (const std::exception&) {
+            handle(into_u8(event.GetString()), into_u8(url));
+        } catch (const std::exception& e) {
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer: Elegoo sign-in: a page message failed: " << scrub(std::string(e.what()));
         }
-    }
-
-    // True while the web view shows Elegoo's own sign-in site, the only page whose tokens are taken.
-    bool on_sign_in_site() const
-    {
-        const std::string url  = into_u8(m_browser->GetCurrentURL());
-        const std::string base = m_url.substr(0, m_url.find('/', 8) + 1); // "https://www.nexprint.com/"
-        return boost::algorithm::istarts_with(url, base);
     }
 
     static std::string text(const json& j, const char* key)
@@ -166,24 +162,36 @@ private:
         return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
     }
 
-    void handle(const std::string& raw)
+    // Logs name the method, the type and the page's scheme and host only: params and the full URL
+    // carry tokens and the device id.
+    void handle(const std::string& raw, const std::string& page_url)
     {
-        if (raw.size() > max_private_file)
+        const std::string origin = url_origin(page_url);
+        const json        msg    = raw.size() > max_private_file ? json() : page_message(raw);
+        if (msg.is_null()) {
+            BOOST_LOG_TRIVIAL(info) << "AISlicer: Elegoo sign-in: ignored a page message that is not a JSON object, from " << origin;
             return;
-        const json msg = json::parse(raw, nullptr, false);
-        if (!msg.is_object() || !msg.contains("id") || (msg.contains("type") && text(msg, "type") != "request"))
+        }
+        const std::string type   = msg.contains("type") ? cc2::printer_text(text(msg, "type")) : std::string("request");
+        const std::string method = cc2::printer_text(text(msg, "method"));
+        BOOST_LOG_TRIVIAL(info) << "AISlicer: Elegoo sign-in: page message method=" << method << " type=" << type << " from " << origin;
+        if (type != "request")
             return;
-        const json        id     = msg["id"];
-        const std::string method = text(msg, "method");
-        const json        params = msg.contains("params") && msg["params"].is_object() ? msg["params"] : json::object();
+        const json id     = msg.contains("id") ? msg["id"] : json();
+        const json params = msg.contains("params") && msg["params"].is_object() ? msg["params"] : json::object();
         if (method == "report.ready") {
             respond(id, method, 0, json::object());
             send({{"method", "client.setDeviceId"}, {"type", "event"}, {"data", {{"deviceId", device_id()}}}});
         } else if (method == "report.userInfo") {
-            if (on_sign_in_site())
+            const bool trusted = is_sign_in_site(page_url);
+            BOOST_LOG_TRIVIAL(info) << "AISlicer: Elegoo sign-in: account data from " << origin << (trusted ? " taken" : " refused");
+            if (trusted) {
                 on_user_info(id, method, params);
-            else
+            } else {
                 respond(id, method, -1, json::object());
+                // TRN %1% is a web address such as https://example.com.
+                show_error(GUI::format_wxstr(_L("AISlicer did not take the account data: the page (%1%) is not Elegoo's sign-in site."), origin));
+            }
         } else if (method == "report.websiteOpen") {
             // Links the page opens go to the browser, https only.
             const std::string url = text(params, "url");
@@ -196,6 +204,7 @@ private:
         } else if (method == "isLoading") {
             respond(id, method, 0, {{"isLoading", m_browser->IsBusy()}});
         } else {
+            BOOST_LOG_TRIVIAL(info) << "AISlicer: Elegoo sign-in: unhandled page method " << method;
             respond(id, method, -1, json::object());
         }
     }
@@ -206,6 +215,7 @@ private:
         try {
             credential = credential_from_page(params);
         } catch (const CloudError& e) {
+            BOOST_LOG_TRIVIAL(warning) << "AISlicer: Elegoo sign-in: the account data was refused: " << error_text(e);
             respond(id, method, -1, json::object());
             show_error(from_u8(error_text(e)));
             return;
@@ -227,6 +237,8 @@ private:
             } catch (const std::exception& e) {
                 error = from_u8(scrub(std::string(e.what())));
             }
+            if (!error.empty())
+                BOOST_LOG_TRIVIAL(warning) << "AISlicer: Elegoo sign-in failed: " << into_u8(error);
             GUI::wxGetApp().CallAfter([self = std::move(self), error] {
                 SignInDialog* dialog = self->get();
                 if (dialog == nullptr)
@@ -248,8 +260,11 @@ private:
         Layout();
     }
 
+    // A request without an id gets no answer: the page cannot match one.
     void respond(const json& id, const std::string& method, int code, const json& data)
     {
+        if (id.is_null())
+            return;
         send({{"id", id}, {"method", method}, {"type", "response"}, {"code", code}, {"message", code == 0 ? "success" : "error"}, {"data", data}});
     }
 

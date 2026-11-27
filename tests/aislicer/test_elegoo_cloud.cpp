@@ -141,6 +141,32 @@ TEST_CASE("The sign-in page's account data becomes a credential with millisecond
     CHECK(error_code([] { credential_from_page(json::array()); }) == "cloud 2050");
 }
 
+TEST_CASE("Account data is taken only from Elegoo's sign-in sites over https", "[AISlicer][ElegooCloud]")
+{
+    CHECK(is_sign_in_site("https://www.nexprint.com/account/slicer-login?region=US"));
+    CHECK(is_sign_in_site("https://nexprint.com/"));
+    CHECK(is_sign_in_site("https://account.nexprint.cn/callback#done"));
+    CHECK(is_sign_in_site("HTTPS://WWW.NEXPRINT.COM:443/x"));
+    CHECK_FALSE(is_sign_in_site("http://www.nexprint.com/"));
+    CHECK_FALSE(is_sign_in_site("https://evilnexprint.com/"));
+    CHECK_FALSE(is_sign_in_site("https://nexprint.com.evil.io/"));
+    CHECK_FALSE(is_sign_in_site("https://nexprint.com@evil.io/"));
+    CHECK_FALSE(is_sign_in_site("https://example.com/?u=https://www.nexprint.com/"));
+    CHECK_FALSE(is_sign_in_site("about:blank"));
+    CHECK(url_origin("https://user:pw@www.nexprint.com:443/a?token=x") == "https://www.nexprint.com");
+}
+
+TEST_CASE("Page messages are read as objects, also when encoded twice", "[AISlicer][ElegooCloud]")
+{
+    const json direct = page_message(R"({"id":1,"method":"report.ready"})");
+    CHECK(direct.value("method", "") == "report.ready");
+    const json twice = page_message(R"("{\"id\":\"a1\",\"method\":\"report.userInfo\"}")");
+    CHECK(twice.value("method", "") == "report.userInfo");
+    CHECK(page_message("[1,2]").is_null());
+    CHECK(page_message(R"("plain text")").is_null());
+    CHECK(page_message("not json").is_null());
+}
+
 TEST_CASE("Tokens are refreshed once half their lifetime has passed", "[AISlicer][ElegooCloud]")
 {
     Credential c;

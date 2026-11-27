@@ -44,6 +44,16 @@ std::string cloud_region(const std::string& app_region);
 std::string api_url(const std::string& region);
 std::string sign_in_url(const std::string& region);
 
+// True for an https URL whose host is nexprint.com or nexprint.cn or one of their subdomains
+// (matched on a label boundary: not "evilnexprint.com"): the only pages whose account data the
+// sign-in takes.
+bool is_sign_in_site(const std::string& url);
+// "scheme://host" of a URL, without user info, port, path or query: what the sign-in logs of a page.
+std::string url_origin(const std::string& url);
+// A message the sign-in page posted, as a JSON object: the text parsed, or, when it is a JSON string
+// (a page that encoded its message twice), that string parsed. Null for anything else.
+json page_message(const std::string& raw);
+
 class CloudAccount
 {
 public:

@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -105,6 +106,51 @@ std::string api_url(const std::string& region) { return region == "CN" ? "https:
 std::string sign_in_url(const std::string& region)
 {
     return region == "CN" ? "https://www.nexprint.cn/account/slicer-login" : "https://www.nexprint.com/account/slicer-login";
+}
+
+namespace {
+
+// The scheme and the host of a URL in lower case; empty when it has no scheme.
+std::pair<std::string, std::string> scheme_host(const std::string& url)
+{
+    const auto colon = url.find("://");
+    if (colon == std::string::npos)
+        return {};
+    std::string       scheme    = boost::algorithm::to_lower_copy(url.substr(0, colon));
+    const std::size_t start     = colon + 3;
+    std::string       authority = url.substr(start, url.find_first_of("/?#", start) - start);
+    if (const auto at = authority.rfind('@'); at != std::string::npos)
+        authority.erase(0, at + 1);
+    if (const auto port = authority.find(':'); port != std::string::npos)
+        authority.erase(port);
+    return {std::move(scheme), boost::algorithm::to_lower_copy(authority)};
+}
+
+} // namespace
+
+bool is_sign_in_site(const std::string& url)
+{
+    const auto [scheme, host] = scheme_host(url);
+    if (scheme != "https")
+        return false;
+    for (const std::string domain : {"nexprint.com", "nexprint.cn"})
+        if (host == domain || boost::algorithm::ends_with(host, "." + domain))
+            return true;
+    return false;
+}
+
+std::string url_origin(const std::string& url)
+{
+    const auto [scheme, host] = scheme_host(url);
+    return scheme.empty() ? std::string("(no URL)") : scheme + "://" + host;
+}
+
+json page_message(const std::string& raw)
+{
+    json msg = json::parse(raw, nullptr, false);
+    if (msg.is_string())
+        msg = json::parse(msg.get<std::string>(), nullptr, false);
+    return msg.is_object() ? msg : json();
 }
 
 CloudAccount::CloudAccount(std::string file, std::string region, std::shared_ptr<CloudService> service)

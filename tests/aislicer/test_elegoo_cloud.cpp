@@ -3,10 +3,12 @@
 // fake of the elegoo-link SDK.
 #include <catch2/catch_test_macros.hpp>
 
+#include "Cc2Lan.hpp"
 #include "PrinterLogic.hpp"
 #include "Registry.hpp"
 #include "Token.hpp"
 #include "elegoo/CloudAccount.hpp"
+#include "elegoo/CloudService.hpp"
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
@@ -262,10 +264,11 @@ TEST_CASE("Signing in on another client drops the stored session", "[AISlicer][E
     TempFolder   tmp;
     CloudAccount account(tmp.file(), "US", std::make_shared<FakeCloud>());
     account.sign_in(page_credential());
-    account.signed_out_elsewhere();
+    account.signed_out_elsewhere(); // on an SDK thread in the app: no lock, no file access
     CHECK(account.lost_to_other_client());
-    CHECK_FALSE(read_private_file(tmp.file()));
+    CHECK_FALSE(account.signed_in());
     CHECK(error_message([&] { account.session(); }).find("another client") != std::string::npos);
+    CHECK_FALSE(read_private_file(tmp.file()));
 }
 
 TEST_CASE("A refused token refresh ends the session; a network error keeps it", "[AISlicer][ElegooCloud]")

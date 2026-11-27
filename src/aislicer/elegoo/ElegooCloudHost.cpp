@@ -3,7 +3,10 @@
 
 #include "ElegooCloud.hpp"
 
+#include "../Cc2Lan.hpp"
 #include "../PrinterLogic.hpp"
+#include "CloudAccount.hpp"
+#include "CloudService.hpp"
 #include "../Registry.hpp"
 #include "../Token.hpp"
 
@@ -23,18 +26,21 @@
 #include <slic3r/GUI/Plater.hpp>
 #include <slic3r/GUI/format.hpp>
 #include <slic3r/Utils/Http.hpp>
+#include <slic3r/Utils/PrintHost.hpp>
 
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
 #include <boost/log/trivial.hpp>
 
 #include <wx/arrstr.h>
+#include <wx/busycursor.h>
 #include <wx/choicdlg.h>
 #include <wx/string.h>
 #include <wx/thread.h>
 #include <wx/utils.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <exception>
 #include <map>
@@ -66,6 +72,24 @@ std::string os_name()
 #endif
 }
 
+std::atomic<CloudAccount*> account_ready{nullptr}; // set once the account exists
+
+// SDK thread: the account signed in elsewhere.
+void on_signed_out_elsewhere()
+{
+    try {
+        if (CloudAccount* acc = account_ready.load(); acc != nullptr)
+            acc->signed_out_elsewhere();
+        GUI::wxGetApp().CallAfter([] {
+            if (GUI::Plater* p = GUI::wxGetApp().plater(); p != nullptr)
+                p->get_notification_manager()->push_notification(
+                    _u8L("AISlicer was signed out of your Elegoo account because it signed in on another client, such as "
+                         "ElegooSlicer. Sign in again in the printer's Connection dialog to print through the cloud."));
+        });
+    } catch (...) { // nothing may escape onto the SDK's thread
+    }
+}
+
 std::unique_ptr<CloudAccount> make_account(std::shared_ptr<CloudService>& service)
 {
     if (!wxIsMainThread())
@@ -76,17 +100,10 @@ std::unique_ptr<CloudAccount> make_account(std::shared_ptr<CloudService>& servic
     cfg.ca_cert_path = (boost::filesystem::path(resources_dir()) / "cert" / "cacert.pem").string();
     cfg.user_agent   = std::string("ElegooSlicer/") + elegooslicer_version + " (" + os_name() + "; x86_64) AISlicer/" + SLIC3R_VERSION;
     cfg.rtm_log_path = data_dir() + "/aislicer/agora_rtm.log";
+    cfg.on_signed_out_elsewhere = on_signed_out_elsewhere;
     service  = make_sdk_service(cfg);
     auto acc = std::make_unique<CloudAccount>(data_dir() + "/aislicer/elegoo_account.json", region, service);
-    service->on_signed_out_elsewhere = [] {
-        account().signed_out_elsewhere();
-        GUI::wxGetApp().CallAfter([] {
-            if (GUI::Plater* p = GUI::wxGetApp().plater(); p != nullptr)
-                p->get_notification_manager()->push_notification(
-                    _u8L("AISlicer was signed out of your Elegoo account because it signed in on another client, such as "
-                         "ElegooSlicer. Sign in again in the printer's Connection dialog to print through the cloud."));
-        });
-    };
+    account_ready = acc.get(); // never reset: the account lives as long as the process
     return acc;
 }
 
@@ -134,9 +151,13 @@ CloudAccount& account()
 
 void shutdown()
 {
-    std::lock_guard<std::mutex> lock(account_mutex);
-    if (account_service)
-        account_service->shutdown();
+    std::shared_ptr<CloudService> service;
+    {
+        std::lock_guard<std::mutex> lock(account_mutex);
+        service = account_service;
+    }
+    if (service) // outside the lock: the SDK's threads may still run account code while they stop
+        service->shutdown();
 }
 
 ElegooCloudHost::ElegooCloudHost(DynamicPrintConfig* config) : m_serial(config->opt_string("print_host"))
@@ -234,8 +255,13 @@ bool ElegooCloudHost::upload(PrintHostUpload upload_data, ProgressFn progress_fn
 
 bool ElegooCloudHost::login(wxWindow* parent, wxString& msg)
 {
-    if (account().signed_in())
-        return false; // signed in already: the test's own message stands
+    try {
+        if (account().signed_in())
+            return false; // signed in already: the test's own message stands
+    } catch (const CloudError& e) {
+        msg = from_u8(error_text(e));
+        return false;
+    }
     if (sign_in_dialog(parent, msg))
         return true;
     if (msg.empty())

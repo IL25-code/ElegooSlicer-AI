@@ -4,7 +4,9 @@
 #pragma once
 
 #include "CloudAccount.hpp"
+#include "CloudService.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -16,6 +18,9 @@ namespace Slic3r::AISlicer::elegoo {
 struct SdkConfig
 {
     std::string region, ca_cert_path, user_agent, rtm_log_path;
+    // Called on an SDK thread when the account signed in elsewhere (ElegooSlicer, another AISlicer)
+    // and the session is gone. Must not throw.
+    std::function<void()> on_signed_out_elsewhere;
 };
 
 // False in a build without the elegoo-link SDK (AISLICER_ELEGOO_CLOUD off).

@@ -7,8 +7,12 @@
 // them. Nothing here hands them to a tool.
 #pragma once
 
+#include "../Cc2Lan.hpp"
 #include "CloudService.hpp"
 
+#include <nlohmann/json.hpp>
+
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -51,10 +55,12 @@ public:
     void sign_in(const Credential& credential);
     // Ends the session here and on Elegoo's side, and deletes the stored tokens.
     void sign_out();
-    // Drops the session after the account signed in elsewhere, without contacting Elegoo.
+    // Drops the session after the account signed in elsewhere, without contacting Elegoo. Takes no
+    // lock (it runs on an SDK thread that a call in progress may wait for): the next session()
+    // forgets the stored tokens.
     void signed_out_elsewhere();
 
-    // True while a session is open or a stored one can be resumed.
+    // True while a session is open or a stored one can be resumed. Waits for no network call.
     bool signed_in();
     // True after signed_out_elsewhere, until the next sign_in.
     bool lost_to_other_client() const;
@@ -72,11 +78,11 @@ private:
 
     const std::string             m_file, m_region;
     std::shared_ptr<CloudService> m_service;
-    mutable std::mutex            m_mutex;
+    mutable std::mutex            m_mutex; // held across the service calls of session(), sign_in, sign_out
     Credential                    m_credential;
     std::int64_t                  m_refreshed_ms = 0;
-    bool                          m_open         = false; // the service has the credential
-    bool                          m_elsewhere    = false;
+    std::atomic<bool>             m_open{false};      // the service has the credential
+    std::atomic<bool>             m_elsewhere{false}; // signed in on another client since
 };
 
 // The bound printer whose serial number is `serial` (letters compared case-insensitively). Throws

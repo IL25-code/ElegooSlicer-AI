@@ -90,10 +90,6 @@ public:
 
     // Stops the SDK's threads while the app can still run them down; calls after it fail.
     virtual void shutdown() {}
-
-    // Called when the account signed in elsewhere (ElegooSlicer, another AISlicer) and the session is
-    // gone. Set once before the first call; runs on an SDK thread.
-    std::function<void()> on_signed_out_elsewhere;
 };
 
 } // namespace Slic3r::AISlicer::elegoo

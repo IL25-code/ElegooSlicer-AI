@@ -2,6 +2,7 @@
 #include "CloudAccount.hpp"
 
 #include "../Cc2Lan.hpp"
+#include "CloudService.hpp"
 #include "../PrinterLogic.hpp"
 #include "../Registry.hpp"
 #include "../Token.hpp"
@@ -9,6 +10,7 @@
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/log/trivial.hpp>
+#include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <cstdint>
@@ -139,16 +141,16 @@ void CloudAccount::sign_out()
 
 void CloudAccount::signed_out_elsewhere()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    // Resuming the stored tokens would sign the other client out in turn, so they go too.
-    forget_locked();
+    // Resuming the stored tokens would sign the other client out in turn, so they go too, in the
+    // next session().
     m_elsewhere = true;
     BOOST_LOG_TRIVIAL(warning) << "AISlicer: the Elegoo account signed in on another client; AISlicer is signed out";
 }
 
 bool CloudAccount::signed_in()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_elsewhere)
+        return false;
     if (m_open)
         return true;
     try {
@@ -162,15 +164,13 @@ bool CloudAccount::signed_in()
     }
 }
 
-bool CloudAccount::lost_to_other_client() const
-{
-    std::lock_guard<std::mutex> lock(m_mutex);
-    return m_elsewhere;
-}
+bool CloudAccount::lost_to_other_client() const { return m_elsewhere; }
 
 CloudService& CloudAccount::session()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_elsewhere && (m_open || read_private_file(m_file)))
+        forget_locked();
     if (!m_open)
         resume_locked();
     if (refresh_due(m_credential, m_refreshed_ms, now_ms()))
@@ -198,7 +198,8 @@ void CloudAccount::resume_locked()
         const json j = json::parse(*text);
         if (j.value("region", "") != m_region)
             throw CloudError(CloudError::unauthorized, "The stored Elegoo session belongs to the other region (Preferences > Region). "
-                                                       "Sign in again in the printer's Connection dialog (Login/Test)");
+                                                       "Restart AISlicer after changing the region, then sign in again in the "
+                                                       "printer's Connection dialog (Login/Test)");
         c.user_id            = json_string(j, "user_id");
         c.access_token       = json_string(j, "access_token");
         c.refresh_token      = json_string(j, "refresh_token");

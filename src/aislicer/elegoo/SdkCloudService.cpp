@@ -5,13 +5,21 @@
 // (AISLICER_ELEGOO_CLOUD off) every call throws CloudError not_built.
 #include "ElegooCloud.hpp"
 
+#include "../Cc2Lan.hpp"
 #include "../PrinterLogic.hpp"
+#include "CloudAccount.hpp"
+#include "CloudService.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <memory>
 #include <string>
 
 #ifdef AISLICER_ELEGOO_CLOUD
 #include <elegoolink/elegoo_link.h>
+#include <elegoolink/types/cloud.h>
+#include <elegoolink/types/event.h>
+#include <elegoolink/types/printer.h>
 
 #include <boost/log/trivial.hpp>
 
@@ -19,6 +27,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 #endif
 
@@ -79,10 +88,9 @@ public:
             BOOST_LOG_TRIVIAL(error) << "AISlicer: the Elegoo SDK did not initialize";
             return;
         }
-        link().subscribeEvent<elink::LoggedInElsewhereEvent>([this](const std::shared_ptr<elink::LoggedInElsewhereEvent>&) {
-            if (on_signed_out_elsewhere)
-                on_signed_out_elsewhere();
-        });
+        if (cfg.on_signed_out_elsewhere)
+            link().subscribeEvent<elink::LoggedInElsewhereEvent>(
+                [callback = cfg.on_signed_out_elsewhere](const std::shared_ptr<elink::LoggedInElsewhereEvent>&) { callback(); });
     }
 
     // Not from a destructor: on Windows statics are destroyed under the loader lock, where joining

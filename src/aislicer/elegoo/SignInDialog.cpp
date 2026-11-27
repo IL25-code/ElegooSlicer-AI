@@ -9,6 +9,8 @@
 #include "ElegooCloud.hpp"
 
 #include "../PrinterLogic.hpp"
+#include "CloudAccount.hpp"
+#include "CloudService.hpp"
 #include "../Token.hpp"
 
 #include <libslic3r/AppConfig.hpp>
@@ -25,11 +27,14 @@
 #include <boost/uuid/uuid.hpp>
 #include <boost/uuid/uuid_generators.hpp>
 #include <boost/uuid/uuid_io.hpp>
+#include <nlohmann/json.hpp>
 
 #include <wx/dialog.h>
+#include <wx/gdicmn.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/string.h>
+#include <wx/toplevel.h>
 #include <wx/utils.h>
 #include <wx/weakref.h>
 #include <wx/webview.h>
@@ -98,7 +103,7 @@ public:
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
     {
         const bool        dark   = GUI::wxGetApp().dark_mode();
-        const std::string region = account().region();
+        const std::string region = account().region(); // made already: sign_in_dialog checks
         m_url = sign_in_url(region) + "?language=" + page_language() + "&region=" + page_region() + "&theme=" + (dark ? "dark" : "light") +
                 "&deviceId=" + device_id();
 
@@ -137,24 +142,51 @@ public:
     const wxString& error() const { return m_error; }
 
 private:
+    // The page's messages are untrusted: anything malformed is dropped, and nothing thrown leaves the
+    // handler.
     void on_message(wxWebViewEvent& event)
     {
-        const std::string text = into_u8(event.GetString());
-        if (text.size() > max_private_file)
+        try {
+            handle(into_u8(event.GetString()));
+        } catch (const std::exception&) {
+        }
+    }
+
+    // True while the web view shows Elegoo's own sign-in site, the only page whose tokens are taken.
+    bool on_sign_in_site() const
+    {
+        const std::string url  = into_u8(m_browser->GetCurrentURL());
+        const std::string base = m_url.substr(0, m_url.find('/', 8) + 1); // "https://www.nexprint.com/"
+        return boost::algorithm::istarts_with(url, base);
+    }
+
+    static std::string text(const json& j, const char* key)
+    {
+        const auto it = j.find(key);
+        return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
+    }
+
+    void handle(const std::string& raw)
+    {
+        if (raw.size() > max_private_file)
             return;
-        const json msg = json::parse(text, nullptr, false);
-        if (!msg.is_object() || msg.value("type", "request") != "request" || !msg.contains("id"))
+        const json msg = json::parse(raw, nullptr, false);
+        if (!msg.is_object() || !msg.contains("id") || (msg.contains("type") && text(msg, "type") != "request"))
             return;
         const json        id     = msg["id"];
-        const std::string method = msg.value("method", "");
+        const std::string method = text(msg, "method");
+        const json        params = msg.contains("params") && msg["params"].is_object() ? msg["params"] : json::object();
         if (method == "report.ready") {
             respond(id, method, 0, json::object());
             send({{"method", "client.setDeviceId"}, {"type", "event"}, {"data", {{"deviceId", device_id()}}}});
         } else if (method == "report.userInfo") {
-            on_user_info(id, method, msg.value("params", json()));
+            if (on_sign_in_site())
+                on_user_info(id, method, params);
+            else
+                respond(id, method, -1, json::object());
         } else if (method == "report.websiteOpen") {
             // Links the page opens go to the browser, https only.
-            const std::string url = msg.contains("params") ? msg["params"].value("url", "") : "";
+            const std::string url = text(params, "url");
             if (boost::algorithm::istarts_with(url, "https://"))
                 wxLaunchDefaultBrowser(from_u8(url));
             respond(id, method, 0, json::object());
@@ -236,6 +268,12 @@ bool sign_in_dialog(wxWindow* parent, wxString& error)
 {
     if (!built_with_sdk()) {
         error = _L("This AISlicer was built without Elegoo cloud support.");
+        return false;
+    }
+    try {
+        account(); // throws when the account cannot be set up
+    } catch (const CloudError& e) {
+        error = from_u8(error_text(e));
         return false;
     }
     SignInDialog dialog(parent);

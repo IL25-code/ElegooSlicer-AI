@@ -16,6 +16,7 @@
 #include "../PrinterLogic.hpp"
 #include "../Registry.hpp"
 #include "../elegoo/CloudAccount.hpp"
+#include "../elegoo/CloudService.hpp"
 #include "../elegoo/ElegooCloud.hpp"
 #include "../elegoo/ElegooCloudHost.hpp"
 

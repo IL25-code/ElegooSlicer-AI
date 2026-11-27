@@ -85,10 +85,13 @@ public:
         });
     }
 
-    ~SdkCloudService() override
+    // Not from a destructor: on Windows statics are destroyed under the loader lock, where joining
+    // the SDK's threads would hang the exit.
+    void shutdown() override
     {
         if (m_ok)
             link().cleanup();
+        m_ok = false;
     }
 
     void sign_in(const Credential& c) override

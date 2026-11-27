@@ -8,6 +8,7 @@
 #include "Registry.hpp"
 #include "RpcServer.hpp"
 #include "Token.hpp"
+#include "elegoo/ElegooCloud.hpp"
 #include "tools/Tools.hpp"
 
 #include <libslic3r/Utils.hpp>
@@ -112,6 +113,7 @@ void stop()
     if (g_server)
         g_server->stop();
     upload_jobs().shutdown();
+    elegoo::shutdown();
     g_server.reset();
     g_registry.reset();
 }

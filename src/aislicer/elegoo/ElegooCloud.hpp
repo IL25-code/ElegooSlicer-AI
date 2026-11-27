@@ -26,6 +26,8 @@ std::shared_ptr<CloudService> make_sdk_service(const SdkConfig& config);
 // The app's account, made on the first call, which must come from the UI thread (the printer host
 // does so when it is created). Later calls may come from any thread.
 CloudAccount& account();
+// Stops the SDK if it was started. AISlicer::stop() calls it from GUI_App::OnExit.
+void shutdown();
 
 // UI thread. Opens Elegoo's sign-in page and starts a session with what it returns. False with
 // `error` set when the person closed it or the sign-in failed.

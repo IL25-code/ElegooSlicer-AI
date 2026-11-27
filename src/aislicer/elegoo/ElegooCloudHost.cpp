@@ -66,7 +66,7 @@ std::string os_name()
 #endif
 }
 
-std::unique_ptr<CloudAccount> make_account()
+std::unique_ptr<CloudAccount> make_account(std::shared_ptr<CloudService>& service)
 {
     if (!wxIsMainThread())
         throw CloudError(2, "The Elegoo account is not set up yet; open the printer's Connection dialog first");
@@ -76,7 +76,7 @@ std::unique_ptr<CloudAccount> make_account()
     cfg.ca_cert_path = (boost::filesystem::path(resources_dir()) / "cert" / "cacert.pem").string();
     cfg.user_agent   = std::string("ElegooSlicer/") + elegooslicer_version + " (" + os_name() + "; x86_64) AISlicer/" + SLIC3R_VERSION;
     cfg.rtm_log_path = data_dir() + "/aislicer/agora_rtm.log";
-    std::shared_ptr<CloudService> service = make_sdk_service(cfg);
+    service  = make_sdk_service(cfg);
     auto acc = std::make_unique<CloudAccount>(data_dir() + "/aislicer/elegoo_account.json", region, service);
     service->on_signed_out_elsewhere = [] {
         account().signed_out_elsewhere();
@@ -118,14 +118,25 @@ std::vector<cc2::FilamentUse> plate_uses(int plate_index)
 
 } // namespace
 
+namespace {
+std::mutex                    account_mutex;
+std::unique_ptr<CloudAccount> account_instance;
+std::shared_ptr<CloudService> account_service;
+} // namespace
+
 CloudAccount& account()
 {
-    static std::mutex                    mutex;
-    static std::unique_ptr<CloudAccount> instance;
-    std::lock_guard<std::mutex>          lock(mutex);
-    if (!instance)
-        instance = make_account();
-    return *instance;
+    std::lock_guard<std::mutex> lock(account_mutex);
+    if (!account_instance)
+        account_instance = make_account(account_service);
+    return *account_instance;
+}
+
+void shutdown()
+{
+    std::lock_guard<std::mutex> lock(account_mutex);
+    if (account_service)
+        account_service->shutdown();
 }
 
 ElegooCloudHost::ElegooCloudHost(DynamicPrintConfig* config) : m_serial(config->opt_string("print_host"))

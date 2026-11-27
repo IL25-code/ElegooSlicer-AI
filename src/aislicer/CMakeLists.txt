@@ -103,6 +103,14 @@ if (AISLICER_ELEGOO_CLOUD)
         target_link_libraries(libslic3r_gui delayimp)
         set(_aislicer_runtime ${ELEGOOLINK_BIN_DIR}/agora_rtm_sdk.dll ${ELEGOOLINK_BIN_DIR}/libaosl.dll)
     else ()
+        # The installed copies, not the SDK source tree the exported target names. The Agora library
+        # needs libaosl.so but has no RUNPATH, and an executable's RUNPATH does not reach its
+        # libraries' own dependencies, so the executable is made to need libaosl.so itself.
+        get_target_property(_elegoolink_libs elegoolink::elegoolink INTERFACE_LINK_LIBRARIES)
+        list(FILTER _elegoolink_libs EXCLUDE REGEX "thirdparty/agora/")
+        set_target_properties(elegoolink::elegoolink PROPERTIES INTERFACE_LINK_LIBRARIES "${_elegoolink_libs}")
+        target_link_libraries(libslic3r_gui ${ELEGOOLINK_BIN_DIR}/libagora_rtm_sdk.so -Wl,--no-as-needed
+                              ${ELEGOOLINK_BIN_DIR}/libaosl.so -Wl,--as-needed)
         set(_aislicer_runtime ${ELEGOOLINK_BIN_DIR}/libagora_rtm_sdk.so ${ELEGOOLINK_BIN_DIR}/libaosl.so)
     endif ()
     set_property(GLOBAL PROPERTY AISLICER_RUNTIME_LIBS ${_aislicer_runtime})

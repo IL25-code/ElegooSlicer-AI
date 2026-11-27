@@ -14,6 +14,9 @@ Elegoo Centauri Carbon 2 - cloud printer agent for OrcaSlicer 2.5.x
 License: PolyForm Noncommercial 1.0.0 (personal and other non-commercial use only; no selling, no commercial use).
 Copyright (c) 2026 0xpraet0rian, https://github.com/0xpraet0rian
 
+Modified for AISlicer (2026-11-27): the Elegoo Link bridge on 127.0.0.1:47890 requires a random API key
+(_bridge_key, shown in the tab's Guide), so other programs on this PC cannot upload and auto-start prints.
+
 Architecture
   * Python  : agent (discovery, connect, status mapping, upload, print), HTTP to matrix.elegoo.com
   * JS page : the "Elegoo CC2" tab loads Agora Web RTM and is only a transport
@@ -31,6 +34,7 @@ import collections
 import ctypes
 import ctypes.wintypes as wt
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -588,6 +592,22 @@ class Session:
 SESSION = Session()
 
 PREFS_FILE = os.path.join(_DATA, "cc2_prefs.json")
+BRIDGE_KEY_FILE = os.path.join(_DATA, "cc2_bridge_key.txt")
+
+
+def _bridge_key():
+    """The API key the Elegoo Link bridge requires (AISlicer patch). Made once, kept across reinstalls."""
+    try:
+        k = _read_bytes(BRIDGE_KEY_FILE).decode("ascii").strip()
+        if len(k) == 32 and all(c in "0123456789abcdef" for c in k):
+            return k
+    except Exception:
+        pass
+    k = uuid.uuid4().hex   # 122 random bits from os.urandom
+    os.makedirs(_DATA, exist_ok=True)
+    with open(BRIDGE_KEY_FILE, "w", encoding="ascii") as f:
+        f.write(k)
+    return k
 OPEN_OK = ("https://0xpraet0rian.github.io/", "https://github.com/0xpraet0rian")
 
 
@@ -1770,6 +1790,10 @@ class LanBridge(LoginProxy):
                     hdrs[k.strip().lower()] = v.strip()
             if hdrs.get("host", "").split(":")[0] not in ("127.0.0.1", "localhost"):     # DNS-rebinding protection
                 return self._reply(c, 403, b"forbidden", reason="Forbidden")
+            # AISlicer patch: Orca sends the physical printer's API key as X-Token on every request.
+            if not hmac.compare_digest(hdrs.get("x-token", "").encode("latin-1"), _bridge_key().encode("ascii")):
+                return self._json(c, {"error_code": -1, "message": "Wrong API key. Copy the key from the Guide in "
+                                      "the Elegoo CC2 tab into this printer's API key field."}, 401, "Unauthorized")
             need = int(hdrs.get("content-length", "0") or 0)
             if need > 2 * 1024 * 1024:
                 return self._reply(c, 413, b"too large", reason="Payload Too Large")
@@ -2368,7 +2392,7 @@ PAGE_HTML = r"""<!doctype html><meta charset="utf-8">
     <ol>
       <li><b>Sign in</b> above and wait for <i>cloud link: online</i>. Keep this tab open while you print: it holds the connection to the printer.</li>
       <li><b>One-time setup in Orca.</b> In the Printer panel add a <i>physical printer</i> (icon next to the printer name):
-        Host Type <b>Elegoo Link</b>, Hostname <code>127.0.0.1:47890</code>, API key empty. Press <i>Test</i>; it should succeed. Select that printer.</li>
+        Host Type <b>Elegoo Link</b>, Hostname <code>127.0.0.1:47890</code>, API key <code>__BRIDGE_KEY__</code> (this computer's bridge key; the bridge refuses uploads without it). Press <i>Test</i>; it should succeed. Select that printer.</li>
       <li><b>Slice</b> your plate, then press Orca's <b>Print</b> button.</li>
       <li>The file goes to the Elegoo cloud and the printer downloads it. Orca stays at about 99% for one to two minutes while this happens; that is normal.</li>
       <li>When the download is done the plugin <b>starts the print by itself</b> and matches each colour to a filament slot by type (PLA to a PLA slot). Progress is in <i>Command console</i>.
@@ -2882,7 +2906,11 @@ class CC2Page(orca.pages.PagesPluginCapabilityBase):
     def get_ui(self):
         HUB.page_ready = False
         HUB.rtm_online = False
-        return PAGE_HTML
+        try:
+            return PAGE_HTML.replace("__BRIDGE_KEY__", _bridge_key())
+        except Exception as e:  # noqa
+            HUB.log("bridge key: %r" % e)
+            return PAGE_HTML.replace("__BRIDGE_KEY__", "(could not be read)")
 
     def on_message(self, data):
         HUB.on_page_message(data)

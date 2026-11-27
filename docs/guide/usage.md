@@ -139,7 +139,9 @@ It signs in to your Elegoo account and sends files through Elegoo's cloud.
 4. Open the **Elegoo CC2** tab and press **Sign in with Elegoo**. Close ElegooSlicer first: the
    account allows one cloud session at a time.
 5. Add a physical printer next to the printer name: **Host Type** *Elegoo Link*, **Hostname**
-   `127.0.0.1:47890`, API key `123456`. *Test* should succeed.
+   `127.0.0.1:47890`, **API key**: the key shown in the plugin's **Guide** (button in the Elegoo CC2
+   tab). *Test* should succeed. The bridge refuses anything sent without that key, so other programs
+   on this PC cannot start prints through it.
 6. Slice and press **Print**. The plugin uploads the file and **starts the print by itself**
    (turn that off with *Start after Orca upload* in its tab).
 

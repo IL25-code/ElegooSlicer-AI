@@ -92,21 +92,16 @@ cd C:\dev\AISlicer\tools\aislicer-mcp; cargo test --release
 ### 6. First start
 
 ```powershell
-$env:AISLICER_MCP = "1"; & "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"
+& "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"
 ```
 
 The first time, OrcaSlicer's setup wizard asks for your printers and filaments, as usual.
 AISlicer keeps its settings in `%APPDATA%\AISlicer`, separate from a normal OrcaSlicer install,
 so both can live side by side.
 
-To avoid typing the variable every time, make a shortcut file, for example
-`AISlicer (AI).cmd` on your desktop:
-
-```bat
-@echo off
-set AISLICER_MCP=1
-start "" "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"
-```
+Then switch MCP on once: **Preferences → General → Features → AI agent connection (MCP)**, and restart AISlicer. It stays on until you turn it off
+there. (Starting AISlicer with the environment variable `AISLICER_MCP=1` also switches it on, for
+that run only.)
 
 ---
 
@@ -134,7 +129,8 @@ cd tools/aislicer-mcp && cargo build --release
 - The `en_US.UTF-8` locale must exist (`sudo locale-gen en_US.UTF-8`). Without it OrcaSlicer
   stops at a "Switching language failed" dialog.
 
-Start AISlicer with MCP switched on:
+Start AISlicer and switch MCP on in **Preferences → General → Features → AI agent connection (MCP)**, then restart it. Or start it with the
+variable, for that run only:
 
 ```bash
 AISLICER_MCP=1 ~/AISlicer/build/src/Release/orca-slicer
@@ -163,9 +159,10 @@ On Linux: `claude mcp add aislicer -- ~/AISlicer/tools/aislicer-mcp/target/relea
 
 ### Claude Desktop
 
-Open **Settings → Developer → Edit Config**, or edit
-`%APPDATA%\Claude\claude_desktop_config.json` directly. Add the server, then restart Claude
-Desktop:
+Add AISlicer as a local connector: open **Settings → Developer → Edit Config**, or edit
+`%APPDATA%\Claude\claude_desktop_config.json` directly. Add the server, then quit Claude Desktop
+from the tray icon and start it again. AISlicer then appears in the connectors list of the chat
+box (the **+** / tools menu), where you can turn it on and off per chat:
 
 ```json
 {
@@ -195,15 +192,15 @@ The adapter finds AISlicer by these defaults. Set the variables only for an unus
 
 ## Check that it works
 
-1. Start AISlicer with `AISLICER_MCP=1` (see above).
+1. Start AISlicer with MCP switched on (see above).
 2. Start your agent and ask: *"What version of AISlicer is running?"* The agent calls `app_info`
    and answers with the version and the graphics card.
 3. Put any STL file in your `Documents` folder and ask: *"Import Documents\test.stl and slice
    it."* The model appears in the AISlicer window and gets sliced. The undo history (the undo
    arrow's drop-down above the 3D view) shows a step named `AI: model.import`.
 
-If the agent sees only one tool, `aislicer_status`, then AISlicer was not running (or not started
-with `AISLICER_MCP=1`) when the agent started. Start AISlicer, then ask the agent to call
+If the agent sees only one tool, `aislicer_status`, then AISlicer was not running (or MCP was
+not switched on) when the agent started. Start AISlicer, then ask the agent to call
 `aislicer_status`, which connects and loads all the tools. More help is under
 [Troubleshooting](usage.md#troubleshooting).
 

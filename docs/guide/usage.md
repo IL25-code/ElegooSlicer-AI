@@ -18,15 +18,13 @@ connected your agent.
 
 ## Start a session
 
-1. **Start AISlicer with MCP switched on.**
-   - Windows: `$env:AISLICER_MCP = "1"; & "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"`,
-     or the shortcut from the [install guide](install.md#6-first-start).
-   - Linux: `AISLICER_MCP=1 ~/AISlicer/build/src/Release/orca-slicer`.
+1. **Start AISlicer with MCP switched on.** Turn on **Preferences → General → Features → AI agent connection (MCP)** once and restart AISlicer; it stays
+   on. Starting AISlicer with the environment variable `AISLICER_MCP=1` also works, for that run.
 2. **Start your agent** (Claude Code, Claude Desktop, ...). It starts the adapter and connects.
 3. **Ask in plain language.** Keep the AISlicer window visible: every change appears there as the
    agent makes it, and you can click and edit in between, as usual.
 
-Without `AISLICER_MCP=1`, AISlicer behaves exactly like OrcaSlicer, and no agent can connect.
+With MCP off, AISlicer behaves exactly like OrcaSlicer, and no agent can connect.
 
 ## What to ask
 
@@ -199,17 +197,16 @@ list), or ask the agent to undo.
   related settings when it is turned on, so do that in the GUI.
 - **Not every dialog is covered.** Some rare upstream dialogs may still pop up and wait for you.
 - **macOS** has not been built or tested.
-- MCP is switched on only by the `AISLICER_MCP=1` variable. There is no menu switch yet.
 
 ## Troubleshooting
 
 **The agent sees only one tool, `aislicer_status`.**
-AISlicer was not running with `AISLICER_MCP=1` when the agent started. Start AISlicer that way,
+AISlicer was not running with MCP switched on when the agent started. Start it that way,
 then ask the agent to call `aislicer_status`. It connects and loads all the tools.
 
 **`aislicer_status` says it cannot connect.**
-- Is AISlicer running, and was it started with `AISLICER_MCP=1`? Starting it from the normal
-  shortcut does not switch MCP on.
+- Is AISlicer running with MCP switched on? Check **Preferences → General → Features → AI agent connection (MCP)**, and restart AISlicer after
+  turning it on.
 - Do AISlicer and the agent run as the **same user**? The adapter refuses an AISlicer that runs
   as another account, and AISlicer refuses clients from other accounts.
 - Did you set `AISLICER_SOCKET` or `AISLICER_TOKEN_FILE`? Remove them to use the defaults.

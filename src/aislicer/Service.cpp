@@ -58,9 +58,9 @@ std::string socket_path()
 
 } // namespace
 
-void start()
+void start(bool enabled_in_settings)
 {
-    if (env("AISLICER_MCP") != "1" || g_server)
+    if ((!enabled_in_settings && env("AISLICER_MCP") != "1") || g_server)
         return;
     try {
         set_shutting_down(false);

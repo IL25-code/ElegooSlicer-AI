@@ -4,9 +4,10 @@
 
 namespace Slic3r::AISlicer {
 
-// Starts the MCP core when the environment variable AISLICER_MCP is "1". Never throws: a failure
-// is logged and the app runs without it. Call from the UI thread once the main window is up.
-void start();
+// Starts the MCP core when the Preferences switch is on (enabled_in_settings) or the environment
+// variable AISLICER_MCP is "1". Never throws: a failure is logged and the app runs without it.
+// Call from the UI thread once the main window is up.
+void start(bool enabled_in_settings);
 // Stops it; safe to call when it never started. Call from the UI thread before the app tears down.
 void stop();
 

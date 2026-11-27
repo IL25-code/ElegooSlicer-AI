@@ -43,7 +43,7 @@ You ask, the agent works in the slicer:
 
 ## You stay in control
 
-- **MCP is off** unless you start AISlicer with `AISLICER_MCP=1`.
+- **MCP is off** until you turn on **Preferences → General → Features → AI agent connection (MCP)** (or start AISlicer with `AISLICER_MCP=1`).
 - **Local only.** It listens on a Unix socket or a Windows named pipe that only your own user
   account can open, never on the network. Each client also needs a secret token.
 - **Starting a print always asks you** in a dialog on screen. No setting or argument can skip it.
@@ -76,10 +76,7 @@ After [building](docs/guide/install.md):
    ```powershell
    claude mcp add aislicer -- C:\dev\AISlicer\tools\aislicer-mcp\target\release\aislicer-mcp.exe
    ```
-2. Start AISlicer with MCP switched on:
-   ```powershell
-   $env:AISLICER_MCP = "1"; & "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"
-   ```
+2. In AISlicer, turn on **Preferences → General → Features → AI agent connection (MCP)** and restart AISlicer. It stays on from then on.
 3. Ask your agent to do something in the slicer.
 
 More in the [user guide](docs/guide/usage.md).

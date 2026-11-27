@@ -22,7 +22,7 @@ cargo clippy --all-targets
 claude mcp add aislicer -- /path/to/aislicer-mcp
 ```
 
-Start AISlicer with MCP enabled (`AISLICER_MCP=1`). If the agent starts first, only
+Start AISlicer with MCP enabled (Preferences → General → Features → AI agent connection (MCP), or `AISLICER_MCP=1`). If the agent starts first, only
 `aislicer_status` is listed; calling it connects and refreshes the tool list.
 
 ## Use with Claude Desktop on Windows
@@ -39,11 +39,8 @@ Add the adapter to `%APPDATA%\Claude\claude_desktop_config.json` and restart Cla
 }
 ```
 
-Start AISlicer with MCP enabled, for example from PowerShell:
-
-```powershell
-$env:AISLICER_MCP = "1"; & "C:\dev\AISlicer\build\src\Release\orca-slicer.exe"
-```
+It then shows up as a connector in the chat box's tools menu. Turn on MCP in AISlicer
+(Preferences → General → Features → AI agent connection (MCP)) and restart AISlicer.
 
 The defaults below find the pipe and the token of the same Windows user, so no `env` block is
 needed; the adapter refuses a pipe served by a process of another user.

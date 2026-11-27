@@ -3886,7 +3886,7 @@ bool GUI_App::on_init_inner()
             this->mainframe->register_win32_callbacks();
 #endif
             this->post_init();
-            AISlicer::start(); // AISlicer: once the main window and startup files are settled
+            AISlicer::start(app_config->get_bool("aislicer_mcp")); // AISlicer: once the main window and startup files are settled
 
             update_publish_status();
         }

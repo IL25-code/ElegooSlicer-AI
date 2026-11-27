@@ -1815,6 +1815,15 @@ void PreferencesDialog::create_items()
     g_sizer->Add(item_cad_feature);
 #endif
 
+    // AISlicer: the same switch as starting with AISLICER_MCP=1.
+    // TRN "MCP" (Model Context Protocol) is a product name and must stay as it is.
+    auto item_aislicer_mcp = create_item_checkbox(_L("AI agent connection (MCP)"),
+        _L("With this option enabled, AI agents on this computer (for example Claude Code with the AISlicer MCP server) "
+           "can connect to AISlicer and operate it for you. Only your own user account can connect. "
+           "Starting a print always asks you first."),
+        "aislicer_mcp", _L("(Requires restart)"));
+    g_sizer->Add(item_aislicer_mcp);
+
 #if 0
     g_sizer->Add(create_item_title(_L("Filament Grouping")), 1, wxEXPAND);
     //temporarily disable it

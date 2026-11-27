@@ -156,13 +156,7 @@ CC2 work:
   tools report cloud mode with that advice.
   A real upload and start wait for LAN-only mode and the owner at the printer.
 
-CC2 over the Elegoo cloud: **deferred** (DECISIONS.md #23). The plan was a helper executable built
-from Elegoo's `elegoo-link` SDK with `ENABLE_CLOUD_FEATURES`, talked to over IPC "as ElegooSlicer
-does", plus an Elegoo account web login. Research showed that ElegooSlicer links the SDK and the
-proprietary Agora RTM libraries into its own process and has no helper, that the Agora binaries come
-without a licence, that the login page is made for ElegooSlicer, and that one cloud session per
-account means AISlicer and ElegooSlicer would sign each other out. The CC2 works over the local
-network only. Revisit only if Elegoo publishes a licensed cloud API.
+CC2 over the Elegoo cloud: deferred in M5 (DECISIONS.md #23), then taken up as M7 (#24).
 
 Acceptance:
 - Upload to a Moonraker instance (a local Moonraker in Docker with a virtual Klipper, or your
@@ -178,6 +172,27 @@ Acceptance:
 - Optional: hidden-window mode, palette integration (publishing selected actions into upstream's
   `ActionRegistry`), the optional TCP listener.
 - First scheduled upstream sync done by the documented procedure, with the conflict count recorded.
+
+## M7: Elegoo account printing
+
+The owner reversed DECISIONS.md #23 on 2026-11-27 (#24): AISlicer prints to the CC2 in its default
+cloud mode through the Elegoo account, as ElegooSlicer does. The third-party CC2 Cloud plugin that
+was bundled as a stopgap is gone.
+
+Stage A, printing:
+- `deps/elegoolink`: Elegoo's `elegoo-link` SDK with its cloud features, with Paho MQTT C++ and
+  IXWebSocket; Agora's RTM library comes with it and is copied next to AISlicer (02 §6).
+- The connection type "Elegoo account (cloud)": sign-in on Elegoo's page from the Connection
+  dialog (Login/Test, Browse), token storage and refresh, sign-out, region.
+- The Print button sends to it, with the CANVAS mapping shown before a start.
+- `printer.list`, `printer.upload` (with `start`), `printer.start_print`, `printer.slots` and the
+  new `printer.status` work over the cloud; every start asks the person first.
+- Tests: the session, refresh, sign-out, scrubbing and "start only after a Yes" against a fake of
+  the SDK (`tests/aislicer/test_elegoo_cloud.cpp`). A real sign-in and print need the owner.
+
+Stage B, the full Elegoo panel: ElegooSlicer's printer-manager tab (printer list with live
+status, camera, CANVAS trays, pause, resume, stop). The owner's own clicks act directly; agent
+pause, resume and stop only with the confirmation dialog.
 
 ## Open questions
 

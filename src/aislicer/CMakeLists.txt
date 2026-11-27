@@ -9,6 +9,9 @@
 add_library(aislicer_core STATIC
     Cc2Lan.cpp
     Cc2Lan.hpp
+    elegoo/CloudAccount.cpp
+    elegoo/CloudAccount.hpp
+    elegoo/CloudService.hpp
     GizmoLogic.cpp
     GizmoLogic.hpp
     PathPolicy.cpp
@@ -48,6 +51,11 @@ target_sources(libslic3r_gui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/AutomationScope.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Dispatcher.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Dispatcher.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elegoo/ElegooCloud.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elegoo/ElegooCloudHost.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elegoo/ElegooCloudHost.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elegoo/SdkCloudService.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/elegoo/SignInDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/EventHub.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/EventHub.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Service.cpp
@@ -70,3 +78,32 @@ target_sources(libslic3r_gui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/Tools.hpp
 )
 target_link_libraries(libslic3r_gui aislicer_core)
+
+# Elegoo account printing (docs/plan/DECISIONS.md #24) through Elegoo's elegoo-link SDK, built by
+# deps/elegoolink with its cloud features. Its Agora RTM library is closed and never committed: the
+# deps build installs it into the prefix, and src/CMakeLists.txt copies it next to the app. Off, the
+# connection type exists but every call says the build has no cloud support. macOS is not set up.
+if (APPLE)
+    set(_aislicer_cloud_default OFF)
+else ()
+    set(_aislicer_cloud_default ON)
+endif ()
+option(AISLICER_ELEGOO_CLOUD "Elegoo account printing with the elegoo-link SDK" ${_aislicer_cloud_default})
+if (AISLICER_ELEGOO_CLOUD)
+    set(ENABLE_CLOUD_FEATURES ON) # makes elegoolink-config.cmake find CURL and OpenSSL
+    find_package(elegoolink CONFIG REQUIRED)
+    # The SDK's headers hide the cloud API unless ENABLE_CLOUD_FEATURES is defined; only
+    # elegoo/SdkCloudService.cpp includes them.
+    target_compile_definitions(libslic3r_gui PRIVATE AISLICER_ELEGOO_CLOUD ENABLE_CLOUD_FEATURES)
+    target_link_libraries(libslic3r_gui elegoolink::elegoolink)
+    if (WIN32)
+        # Loaded on the first cloud call, so programs that link libslic3r_gui without it (tests)
+        # still start.
+        target_link_options(libslic3r_gui INTERFACE "/DELAYLOAD:agora_rtm_sdk.dll")
+        target_link_libraries(libslic3r_gui delayimp)
+        set(_aislicer_runtime ${ELEGOOLINK_BIN_DIR}/agora_rtm_sdk.dll ${ELEGOOLINK_BIN_DIR}/libaosl.dll)
+    else ()
+        set(_aislicer_runtime ${ELEGOOLINK_BIN_DIR}/libagora_rtm_sdk.so ${ELEGOOLINK_BIN_DIR}/libaosl.so)
+    endif ()
+    set_property(GLOBAL PROPERTY AISLICER_RUNTIME_LIBS ${_aislicer_runtime})
+endif ()

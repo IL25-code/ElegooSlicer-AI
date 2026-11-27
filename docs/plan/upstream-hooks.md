@@ -42,6 +42,17 @@ git diff --stat <upstream base> -- . ':!docs' ':!src/aislicer' ':!tests/aislicer
 | `src/slic3r/Utils/Moonraker.hpp` | `Moonraker::start_print(msg, filename)` moved from private to public | `printer.start_print` starts a file already on a Moonraker printer with upstream's own request instead of a copy of it |
 | `localization/i18n/list.txt` | `src/aislicer/tools/SettingsTools.cpp`, `PresetTools.cpp`, `ProjectTools.cpp`, `PrinterTools.cpp` | Their confirmation dialog strings are extracted for translation |
 
+## Elegoo account (M7)
+
+| File | Change | Why |
+|---|---|---|
+| `src/libslic3r/PrintConfig.hpp`, `PrintConfig.cpp` | `htElegooCloud` appended to `PrintHostType`, key `elegoo_cloud`, label "Elegoo account (cloud)" | The connection type of a printer reached through the Elegoo account (02 §6). Appended, so the stored values of the other types and the Connection dialog's choice index (enum order = list order) stay as they were |
+| `src/slic3r/Utils/PrintHost.cpp` | `get_print_host` makes an `AISlicer::elegoo::ElegooCloudHost`; `get_print_host_webui` returns its static page | The host behind the Print button and the printer tools; `print_host` holds a serial number, which must never be loaded as a URL |
+| `src/slic3r/GUI/PhysicalPrinterDialog.cpp` | Browse lists the account's printers; Login/Test opens the Elegoo sign-in when no session is open; the key, web UI and certificate fields are hidden for the type | Sign-in and printer choice where upstream's cloud hosts (SimplyPrint, 3DPrinterOS) have theirs |
+| `src/slic3r/GUI/Plater.cpp` | in `send_gcode_legacy`, after the send dialog: `ElegooCloudHost::prepare_send` | The bed type and, before a start, the CANVAS mapping shown to the person |
+| `src/CMakeLists.txt` | copies the Agora RTM libraries (a global property set by `src/aislicer/CMakeLists.txt`) next to the app after each build, installs them, and adds `$ORIGIN` to the Linux install rpath | The closed library elegoo-link starts prints through; it is never committed |
+| `deps/CMakeLists.txt` | includes `PahoMqttCpp`, `ixwebsocket` and `elegoolink`, and adds `dep_elegoolink` to the deps target | The SDK and its dependencies |
+
 ## Reached without a hook
 
 These upstream behaviours are used as they are:

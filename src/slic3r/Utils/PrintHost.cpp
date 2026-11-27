@@ -30,6 +30,7 @@
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Channel.hpp"
 #include "OctoPrint.hpp"
+#include "aislicer/elegoo/ElegooCloudHost.hpp" // AISlicer
 #include "Duet.hpp"
 #include "UltiMaker.hpp"
 #include "FlashAir.hpp"
@@ -89,6 +90,7 @@ PrintHost* PrintHost::get_print_host(DynamicPrintConfig *config)
             case htElegooLink: return new ElegooLink(config);
             case ht3DPrinterOS: return new C3DPrinterOS(config);
             case htMoonraker: return new Moonraker(config);
+            case htElegooCloud: return new AISlicer::elegoo::ElegooCloudHost(config); // AISlicer
             default:          return nullptr;
         }
     } else {
@@ -110,6 +112,8 @@ std::string PrintHost::get_print_host_webui(DynamicPrintConfig* config)
         webui_url = ElegooLink::get_print_host_webui(config);
         break;
     }
+    // AISlicer: print_host holds a serial number, not an address.
+    case htElegooCloud: return AISlicer::elegoo::ElegooCloudHost::webui_url();
     default: break;
     }
 

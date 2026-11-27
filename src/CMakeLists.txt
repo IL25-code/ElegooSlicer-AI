@@ -167,6 +167,20 @@ elseif (UNIX AND NOT WIN32)
         INSTALL_RPATH "$ORIGIN/../libpython/lib")
 endif ()
 
+# AISlicer: the Agora RTM libraries of the Elegoo cloud, next to the app (src/aislicer/CMakeLists.txt).
+get_property(_aislicer_runtime GLOBAL PROPERTY AISLICER_RUNTIME_LIBS)
+if (_aislicer_runtime)
+    add_custom_command(TARGET OrcaSlicer POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_aislicer_runtime} $<TARGET_FILE_DIR:OrcaSlicer>
+        COMMENT "Copying the Agora RTM libraries" VERBATIM)
+    if (WIN32)
+        install(FILES ${_aislicer_runtime} DESTINATION ".")
+    elseif (NOT APPLE)
+        install(FILES ${_aislicer_runtime} DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        set_property(TARGET OrcaSlicer APPEND PROPERTY INSTALL_RPATH "$ORIGIN")
+    endif ()
+endif ()
+
 if (NOT WIN32 AND NOT APPLE)
     # Binary name on unix like systems (Linux, Unix)
     set_target_properties(OrcaSlicer PROPERTIES OUTPUT_NAME "orca-slicer")

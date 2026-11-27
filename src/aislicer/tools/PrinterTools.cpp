@@ -4,6 +4,9 @@
 // through PrintHostJobQueue::upload_job, the same call the GUI's upload queue makes. Starting a
 // print always needs the person at the screen (confirm_with_human); nothing skips that.
 // An Elegoo Centauri Carbon 2 uploads through upstream's ElegooLink and starts over MQTT (Cc2Lan).
+// A printer bound to the Elegoo account (connection type elegoo_cloud) goes through
+// elegoo::ElegooCloudHost: upload to Elegoo's storage, start over Agora RTM. Its start is asked
+// for in the same dialog, and the host starts only with the post action that a Yes sets.
 #include "Tools.hpp"
 
 #include "../AutomationScope.hpp"
@@ -12,6 +15,9 @@
 #include "../EventHub.hpp"
 #include "../PrinterLogic.hpp"
 #include "../Registry.hpp"
+#include "../elegoo/CloudAccount.hpp"
+#include "../elegoo/ElegooCloud.hpp"
+#include "../elegoo/ElegooCloudHost.hpp"
 
 #include <libslic3r/Config.hpp>
 #include <libslic3r/Preset.hpp>
@@ -77,6 +83,8 @@ void add_printer_secrets(const DynamicPrintConfig& config)
     for (const char* key : {"print_host", "print_host_webui"})
         if (config.has(key))
             add_url_secrets(config.opt_string(key));
+    if (config.has("host_type") && config.option<ConfigOptionEnum<PrintHostType>>("host_type")->value == htElegooCloud)
+        add_secret(config.opt_string("print_host")); // a serial number
 }
 
 // UI thread. The printer presets with a connection; the selected one with its unsaved edits, as
@@ -125,6 +133,8 @@ bool is_cc2(const PrintHost& host, const DynamicPrintConfig& config)
     return model.rfind("Elegoo Centauri", 0) == 0 && model.back() == '2';
 }
 
+const elegoo::ElegooCloudHost* cloud_host(const PrintHost& host) { return dynamic_cast<const elegoo::ElegooCloudHost*>(&host); }
+
 bool can_start(const PrintHost& host, const DynamicPrintConfig& config)
 {
     return is_cc2(host, config) || host.get_post_upload_actions().has(PrintHostPostUploadAction::StartPrint);
@@ -132,7 +142,29 @@ bool can_start(const PrintHost& host, const DynamicPrintConfig& config)
 // Hosts AISlicer can start an uploaded file on (printer.start_print).
 bool can_start_print(const PrintHost& host, const DynamicPrintConfig& config)
 {
-    return dynamic_cast<const Moonraker*>(&host) != nullptr || is_cc2(host, config);
+    return dynamic_cast<const Moonraker*>(&host) != nullptr || is_cc2(host, config) || cloud_host(host) != nullptr;
+}
+
+// A step through the Elegoo account: a CloudError becomes a ToolError with a scrubbed message. The
+// account exists already (made with the printer host on the UI thread). Network; not the UI thread.
+template<class F> auto cloud_call(F&& step)
+{
+    try {
+        return step(elegoo::account().session());
+    } catch (const elegoo::CloudError& e) {
+        using E      = elegoo::CloudError;
+        const int c  = e.code();
+        const bool p = c == E::not_built || c == E::invalid_token || c == E::unauthorized || c == E::printer_offline;
+        // 301 FILE_NOT_FOUND, 1011 PRINTER_PRINT_FILE_NOT_FOUND
+        throw ToolError(p ? "PRECONDITION_FAILED" : c == 301 || c == 1011 ? "NOT_FOUND" : "INTERNAL", elegoo::error_text(e));
+    }
+}
+
+// The account's printer that a cloud printer preset names by serial number. Network.
+elegoo::CloudPrinter cloud_printer(elegoo::CloudService& service, const std::string& serial)
+{
+    const std::vector<elegoo::CloudPrinter> list = service.printers();
+    return elegoo::find_printer(list, serial);
 }
 
 // The CC2's serial number, read as ElegooLink's test reads it (GET /system/info with the access code
@@ -298,7 +330,9 @@ ToolDef list_tool()
     t.title       = "List printers";
     t.description = "The printers AISlicer can send to: printer presets with a connection, set up by the user in the "
                     "printer's Connection dialog. URLs come without credentials or query values; keys and passwords "
-                    "are never returned. Uploads go to the selected printer only.";
+                    "are never returned. Uploads go to the selected printer only. host_type elegoo_cloud is a printer "
+                    "reached through the user's Elegoo account (signed_in says whether AISlicer is signed in; only the "
+                    "user can sign in).";
     t.run = [](const json&, CallContext& ctx) {
         ToolResult r;
         r.content = run_on_ui(
@@ -306,15 +340,19 @@ ToolDef list_tool()
                 json list = json::array();
                 for (Printer& printer : printers()) {
                     std::unique_ptr<PrintHost> host(PrintHost::get_print_host(&printer.config));
-                    list.push_back({{"name", printer.name},
+                    const bool                 cloud = host != nullptr && cloud_host(*host) != nullptr;
+                    json entry = {{"name", printer.name},
                                     {"preset", printer.preset},
                                     {"selected", printer.selected},
                                     {"host_type", printer.config.option("host_type")->serialize()},
-                                    {"host_url_redacted", redact_url(printer.config.opt_string("print_host"))},
+                                    {"host_url_redacted", cloud ? std::string() : redact_url(printer.config.opt_string("print_host"))},
                                     {"can_upload", host != nullptr},
                                     {"can_start", host != nullptr && can_start(*host, printer.config)},
                                     {"can_start_print", host != nullptr && can_start_print(*host, printer.config)},
-                                    {"canvas", host != nullptr && is_cc2(*host, printer.config)}});
+                                    {"canvas", host != nullptr && (is_cc2(*host, printer.config) || cloud)}};
+                    if (cloud) // whether AISlicer has an Elegoo session; nothing about the account itself
+                        entry["signed_in"] = elegoo::account().signed_in();
+                    list.push_back(std::move(entry));
                 }
                 return json{{"printers", list}};
             },
@@ -434,7 +472,8 @@ ToolDef upload_tool()
     t.run = [](const json& args, CallContext& ctx) {
         auto                            job        = std::make_shared<PrintHostJob>();
         std::string                     printer_name, name;
-        bool                            confirmed = false, cc2 = false, smooth = false;
+        bool                            confirmed = false, cc2 = false, cloud = false, smooth = false;
+        std::string                     serial; // of a cloud printer
         Cc2Target                       target;
         std::vector<cc2::FilamentUse>   uses;
         json                            slice, slot_map;
@@ -463,9 +502,11 @@ ToolDef upload_tool()
                 printer_name   = printer.name;
                 job->printhost = make_host(printer);
                 cc2            = is_cc2(*job->printhost, printer.config);
+                if (const auto* c = cloud_host(*job->printhost); c != nullptr)
+                    cloud = true, serial = c->serial();
                 if (want_start && !can_start(*job->printhost, printer.config))
                     throw ToolError("PRECONDITION_FAILED", "AISlicer cannot start prints on \"" + printer.name + "\" after an upload");
-                if (args.contains("slot_map") && !cc2)
+                if (args.contains("slot_map") && !cc2 && !cloud)
                     throw ToolError("INVALID_ARGUMENT", "slot_map applies to printers with a CANVAS only");
                 index = use_plate(p, args, ctx, "printer.upload");
                 if (!p.get_partplate_list().get_curr_plate()->is_slice_result_valid())
@@ -489,7 +530,9 @@ ToolDef upload_tool()
                     upload.extended_info["plateindex"] = std::to_string(index + 1);
                 if (cc2)
                     target = cc2_target(*job->printhost, printer.config);
-                if (cc2 && want_start) {
+                if (cloud)
+                    upload.extended_info["bedType"] = std::to_string(int(p.get_partplate_list().get_curr_plate()->get_bed_type(true)));
+                if ((cc2 || cloud) && want_start) {
                     uses   = plate_uses(slice);
                     smooth = p.get_partplate_list().get_curr_plate()->get_bed_type(true) != btPTE;
                 }
@@ -501,6 +544,10 @@ ToolDef upload_tool()
         if (cc2 && want_start) {
             ensure_serial(target);
             slot_map = cc2_slot_map(target, uses, args.value("slot_map", json()));
+        } else if (cloud && want_start) {
+            slot_map = cloud_call([&](elegoo::CloudService& s) {
+                return elegoo::slot_map(s.trays(cloud_printer(s, serial).id), uses, args.value("slot_map", json()));
+            });
         } else if (const auto found = cc2 ? discovery(target) : std::nullopt; found && !found->lan_only)
             throw ToolError("PRECONDITION_FAILED", CLOUD_MODE);
         // The question, then the G-code.
@@ -521,6 +568,9 @@ ToolDef upload_tool()
                 PrintHostUpload& upload = job->upload_data;
                 // A CC2 starts over MQTT after the upload; its upload ignores the post action.
                 upload.post_action = want_start && confirmed && !cc2 ? PrintHostPostUploadAction::StartPrint : PrintHostPostUploadAction::None;
+                // A cloud printer starts in its upload, with the mapping the person saw.
+                if (cloud && upload.post_action == PrintHostPostUploadAction::StartPrint && !slot_map.is_null())
+                    upload.extended_info["slot_map"] = slot_map.dump();
                 // A new folder with a random name: create_directory fails when it exists, so nothing
                 // planted there beforehand is written through. `name` is one checked path component.
                 if (!boost::filesystem::create_directory(tmp_dir))
@@ -666,7 +716,8 @@ ToolDef start_print_tool()
         const auto                      deadline = std::chrono::steady_clock::now() + timeout;
         std::shared_ptr<PrintHost>      host;
         std::string                     printer_name;
-        bool                            cc2 = false;
+        bool                            cc2 = false, cloud = false;
+        std::string                     serial; // of a cloud printer
         Cc2Target                       target;
         run_on_ui(
             [&] {
@@ -674,10 +725,12 @@ ToolDef start_print_tool()
                 printer_name    = printer.name;
                 host            = make_host(printer);
                 cc2             = is_cc2(*host, printer.config);
+                if (const auto* c = cloud_host(*host); c != nullptr)
+                    cloud = true, serial = c->serial();
                 if (!can_start_print(*host, printer.config))
                     throw ToolError("PRECONDITION_FAILED", "AISlicer cannot start a file already on \"" + printer.name + "\" (connection type " +
                                                                printer.config.option("host_type")->serialize() + ")");
-                if (args.contains("slot_map") && !cc2)
+                if (args.contains("slot_map") && !cc2 && !cloud)
                     throw ToolError("INVALID_ARGUMENT", "slot_map applies to printers with a CANVAS only");
                 if (cc2)
                     target = cc2_target(*host, printer.config);
@@ -697,6 +750,15 @@ ToolDef start_print_tool()
                 uses = cc2::parse_color_map(detail);
             }
             slot_map = cc2_slot_map(target, uses, args.value("slot_map", json()));
+        } else if (cloud) {
+            auto found = cloud_call([&](elegoo::CloudService& s) {
+                const std::string             id = cloud_printer(s, serial).id;
+                std::vector<cc2::FilamentUse> u  = s.file_uses(id, file);
+                json                          m  = elegoo::slot_map(s.trays(id), u, args.value("slot_map", json()));
+                return std::make_pair(std::move(u), std::move(m));
+            });
+            uses     = std::move(found.first);
+            slot_map = std::move(found.second);
         }
         bool confirmed = false;
         run_on_ui(
@@ -712,6 +774,15 @@ ToolDef start_print_tool()
         std::string why;
         if (cc2)
             why = cc2_start(target, file, args.value("plate_type", "textured") == "smooth", slot_map);
+        else if (cloud)
+            cloud_call([&](elegoo::CloudService& s) {
+                elegoo::StartOptions o;
+                o.file         = file;
+                o.smooth_plate = args.value("plate_type", "textured") == "smooth";
+                o.slot_map     = slot_map;
+                s.start(cloud_printer(s, serial).id, o);
+                return 0;
+            });
         else if (const auto* moonraker = dynamic_cast<const Moonraker*>(host.get())) {
             wxString error;
             if (!moonraker->start_print(error, file))
@@ -739,6 +810,7 @@ ToolDef slots_tool()
     t.input_schema = {{"type", "object"}, {"required", {"name"}}, {"properties", {{"name", name_property()}}}, {"additionalProperties", false}};
     t.run          = [](const json& args, CallContext& ctx) {
         Cc2Target                     target;
+        std::string                   serial; // of a cloud printer
         std::vector<cc2::FilamentUse> uses;
         bool                          have_plate = false;
         json                          plate;
@@ -746,9 +818,12 @@ ToolDef slots_tool()
             [&] {
                 Printer                    printer = find_printer(args["name"]);
                 std::unique_ptr<PrintHost> host    = make_host(printer);
-                if (!is_cc2(*host, printer.config))
+                if (const auto* c = cloud_host(*host); c != nullptr)
+                    serial = c->serial();
+                else if (!is_cc2(*host, printer.config))
                     throw ToolError("PRECONDITION_FAILED", "\"" + printer.name + "\" has no CANVAS");
-                target           = cc2_target(*host, printer.config);
+                else
+                    target = cc2_target(*host, printer.config);
                 GUI::Plater& p   = plater();
                 const int    idx = p.get_partplate_list().get_curr_plate_index();
                 if (printer.selected && p.get_partplate_list().get_curr_plate()->is_slice_result_valid()) {
@@ -759,12 +834,17 @@ ToolDef slots_tool()
                 return json();
             },
             ctx);
-        ensure_serial(target);
-        cc2::Session session(target.host, target.serial, target.access_code);
-        const json   status = session.call(2005);
-        check_cc2_result(status, "Reading the CANVAS trays failed");
-        const std::vector<cc2::Tray> trays = cc2::parse_trays(status);
-        ToolResult                   r;
+        std::vector<cc2::Tray> trays;
+        if (!serial.empty()) {
+            trays = cloud_call([&](elegoo::CloudService& s) { return s.trays(cloud_printer(s, serial).id); });
+        } else {
+            ensure_serial(target);
+            cc2::Session session(target.host, target.serial, target.access_code);
+            const json   status = session.call(2005);
+            check_cc2_result(status, "Reading the CANVAS trays failed");
+            trays = cc2::parse_trays(status);
+        }
+        ToolResult r;
         r.content = {{"canvas_connected", !trays.empty()}, {"trays", cc2::trays_to_json(trays)}};
         if (have_plate && !trays.empty()) {
             r.content["plate"] = plate;
@@ -775,6 +855,40 @@ ToolDef slots_tool()
             }
         }
         r.content = scrub(std::move(r.content));
+        return r;
+    };
+    return t;
+}
+
+ToolDef status_tool()
+{
+    ToolDef t;
+    t.name         = "printer.status";
+    t.title        = "Printer status";
+    t.description  = "What a printer reached through the Elegoo account (host_type elegoo_cloud) is doing: online, state "
+                     "(idle, printing, preheating, ...), progress, file, layers and the seconds left. Other connection "
+                     "types return PRECONDITION_FAILED.";
+    t.input_schema = {{"type", "object"}, {"required", {"name"}}, {"properties", {{"name", name_property()}}}, {"additionalProperties", false}};
+    t.run          = [](const json& args, CallContext& ctx) {
+        std::string serial;
+        run_on_ui(
+            [&] {
+                Printer                    printer = find_printer(args["name"]);
+                std::unique_ptr<PrintHost> host    = make_host(printer);
+                const auto*                c       = cloud_host(*host);
+                if (c == nullptr)
+                    throw ToolError("PRECONDITION_FAILED", "printer.status covers printers reached through the Elegoo account only");
+                serial = c->serial();
+                return json();
+            },
+            ctx);
+        ToolResult r;
+        r.content = scrub(cloud_call([&](elegoo::CloudService& s) {
+            const elegoo::CloudPrinter p = cloud_printer(s, serial);
+            json                       j = p.online ? s.status(p.id) : json{{"state", "offline"}};
+            j["online"]                  = p.online;
+            return j;
+        }));
         return r;
     };
     return t;
@@ -797,6 +911,7 @@ void register_printer_tools(Registry& registry)
     registry.add(cancel_upload_tool());
     registry.add(start_print_tool());
     registry.add(slots_tool());
+    registry.add(status_tool());
 }
 
 } // namespace Slic3r::AISlicer

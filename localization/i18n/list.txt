@@ -402,3 +402,5 @@ src/aislicer/tools/SettingsTools.cpp
 src/aislicer/tools/PresetTools.cpp
 src/aislicer/tools/ProjectTools.cpp
 src/aislicer/tools/PrinterTools.cpp
+src/aislicer/elegoo/ElegooCloudHost.cpp
+src/aislicer/elegoo/SignInDialog.cpp

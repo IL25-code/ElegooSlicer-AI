@@ -109,7 +109,7 @@ The agent cannot read these values or change where prints go.
 | Printer | Notes |
 |---|---|
 | Klipper with **Moonraker**, **OctoPrint**, **PrusaLink**, and the other print hosts OrcaSlicer supports | Upload. Starting the print right after the upload works where the host supports it (`printer.list` shows `can_start`). Starting a file that is already on the printer works with Moonraker. |
-| **Elegoo Centauri Carbon 2** | Upload and start over the local network, with automatic CANVAS tray matching. The printer must be in **LAN-only mode** (printer screen → network settings). In the default cloud mode it accepts nothing over the local network, and AISlicer says so. |
+| **Elegoo Centauri Carbon 2** | Through your **Elegoo account** in the printer's default cloud mode (see [Elegoo account](#elegoo-account)), or over the local network in **LAN-only mode** (printer screen → network settings). Both upload and start, with automatic CANVAS tray matching. |
 | Bambu Lab printers | Not supported by the agent tools |
 
 ### How a print starts
@@ -122,6 +122,31 @@ The agent cannot read these values or change where prints go.
    uploaded but not started.
 
 No setting or tool argument can skip this dialog.
+
+### Elegoo account
+
+AISlicer can print to a printer bound to your Elegoo account, as ElegooSlicer does, while the
+printer stays in cloud mode. Bind the printer to your account in the Elegoo app first.
+
+1. Click the connection (Wi-Fi) icon next to the CC2 printer preset. **Host Type**:
+   *Elegoo account (cloud)*.
+2. Click **Browse**. The first time, Elegoo's sign-in page opens: sign in there.
+3. Pick your printer from the list. **Test** should succeed. Click **OK**.
+4. Slice and press **Print**. Choose **Upload and Print** to start at once. With a CANVAS,
+   AISlicer shows which tray feeds each filament and asks before it starts.
+
+Good to know:
+
+- **One session per account.** Signing in to AISlicer may sign out ElegooSlicer, and signing in
+  to ElegooSlicer (or another AISlicer) signs out AISlicer. AISlicer then tells you, and you sign
+  in again with **Login/Test** in the Connection dialog.
+- AISlicer signs in on **ElegooSlicer's sign-in page**, so Elegoo sees it as ElegooSlicer.
+- Your Elegoo tokens are kept only in `aislicer\elegoo_account.json` in AISlicer's settings
+  folder, readable by your user only. **Log Out** in the Connection dialog removes them.
+- The **region** setting (Preferences) picks Elegoo's China or global cloud. After changing
+  it, sign in again.
+- The agent can upload, check the trays and the printer's state (`printer.status`), and ask to
+  start a print, which waits for your Yes. It cannot sign in, sign out or see your account.
 
 ## Safety: what asks you first
 
@@ -199,7 +224,12 @@ AISlicer is still slicing, exporting or arranging, or several uploads are alread
 agent can wait for the job (`slice.wait`) or cancel it (`slice.cancel`).
 
 **The CC2 says it is in cloud mode.**
-Turn on LAN-only mode on the printer. See [Printing](#printing).
+Print through your [Elegoo account](#elegoo-account), or turn on LAN-only mode on the
+printer. See [Printing](#printing).
+
+**"AISlicer was signed out of your Elegoo account".**
+Your account signed in on another client, such as ElegooSlicer. Sign in again with
+**Login/Test** in the printer's Connection dialog.
 
 **Linux: AISlicer stops at "Switching language failed".**
 Generate the locale: `sudo locale-gen en_US.UTF-8`.

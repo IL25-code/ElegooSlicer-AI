@@ -208,6 +208,7 @@
 #include "GUI_Factories.hpp"
 #include "wxExtensions.hpp"
 #include "../Utils/PrintHost.hpp"
+#include "aislicer/elegoo/ElegooCloudHost.hpp" // AISlicer
 #include "MainFrame.hpp"
 #ifdef SLIC3R_CAD
 #include "slic3r/GUI/CAD/DesignPanel.hpp"
@@ -21716,6 +21717,12 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
             const int plateindex = (plate_idx == PLATE_ALL_IDX ? get_partplate_list().get_curr_plate_index() : resolved_plate_idx) + 1;
             upload_job.upload_data.extended_info["plateindex"] = std::to_string(plateindex);
         }
+        // AISlicer: the bed type and the CANVAS trays for an Elegoo account printer.
+        if (const auto* cloud = dynamic_cast<AISlicer::elegoo::ElegooCloudHost*>(upload_job.printhost.get());
+            cloud != nullptr &&
+            !cloud->prepare_send(this, upload_job.upload_data,
+                                 plate_idx == PLATE_ALL_IDX ? get_partplate_list().get_curr_plate_index() : resolved_plate_idx))
+            return;
     }
 
     // Show "Is printer clean" dialog for PrusaConnect - Upload and print.

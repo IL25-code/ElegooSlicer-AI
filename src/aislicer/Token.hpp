@@ -2,6 +2,8 @@
 // The shared secret the adapter presents in rpc.hello (docs/plan/02-architecture.md §6).
 #pragma once
 
+#include <cstddef>
+#include <optional>
 #include <string>
 
 namespace Slic3r::AISlicer {
@@ -13,6 +15,16 @@ namespace Slic3r::AISlicer {
 // that names this user only, an existing one must be owned by this user with no entry for anyone
 // else, and links and junctions are refused instead of followed.
 std::string load_or_create_token(const std::string& file);
+
+// Small files only this user can access, checked as the token file is. The largest one read:
+constexpr std::size_t max_private_file = 64 * 1024;
+// The content of `file`, or nullopt when it does not exist. Throws std::runtime_error when others can
+// access it, it is a link, or it is larger than max_private_file.
+std::optional<std::string> read_private_file(const std::string& file);
+// Replaces `file` with `content`, created as the token file is (owner-only file and folder).
+void write_private_file(const std::string& file, const std::string& content);
+// Deletes `file`; nothing when it does not exist.
+void remove_private_file(const std::string& file);
 
 // Constant-time comparison: the time taken does not depend on where the strings differ.
 bool tokens_equal(const std::string& a, const std::string& b);

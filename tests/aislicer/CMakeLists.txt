@@ -3,6 +3,7 @@
 get_filename_component(_TEST_NAME ${CMAKE_CURRENT_LIST_DIR} NAME)
 add_executable(${_TEST_NAME}_tests
     test_cc2_lan.cpp
+    test_elegoo_cloud.cpp
     test_gizmo_logic.cpp
     test_path_policy.cpp
     test_plate_settings.cpp

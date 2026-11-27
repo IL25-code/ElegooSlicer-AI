@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -116,24 +117,64 @@ std::string load_or_create_token(const std::string& file)
     if (::GetLastError() != ERROR_FILE_EXISTS)
         fail("Cannot create", file);
 
-    h = ::CreateFileW(wfile.c_str(), GENERIC_READ | READ_CONTROL, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT,
-                      nullptr);
-    if (h == INVALID_HANDLE_VALUE)
-        fail("Cannot open", file);
-    if (const std::string problem = private_object_problem(h, false); !problem.empty()) {
-        ::CloseHandle(h);
-        throw std::runtime_error("Refusing to use " + file + ": " + problem + "; it must be a file that only this user can access");
-    }
-    char        buf[128];
-    DWORD       n  = 0;
-    const BOOL  ok = ::ReadFile(h, buf, sizeof buf, &n, nullptr);
-    ::CloseHandle(h);
-    std::string token(buf, ok ? n : 0);
+    std::string token = read_private_file(file).value_or(std::string());
     while (!token.empty() && (token.back() == '\n' || token.back() == '\r' || token.back() == ' '))
         token.pop_back();
     if (token.size() < 32)
         throw std::runtime_error("The MCP token in " + file + " is too short; delete the file to generate a new one");
     return token;
+}
+
+std::optional<std::string> read_private_file(const std::string& file)
+{
+    const std::wstring wfile = boost::nowide::widen(file);
+    const HANDLE       h     = ::CreateFileW(wfile.c_str(), GENERIC_READ | READ_CONTROL, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                             FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        if (::GetLastError() == ERROR_FILE_NOT_FOUND || ::GetLastError() == ERROR_PATH_NOT_FOUND)
+            return std::nullopt;
+        fail("Cannot open", file);
+    }
+    if (const std::string problem = private_object_problem(h, false); !problem.empty()) {
+        ::CloseHandle(h);
+        throw std::runtime_error("Refusing to use " + file + ": " + problem + "; it must be a file that only this user can access");
+    }
+    std::string text(max_private_file + 1, '\0');
+    DWORD       n  = 0;
+    const BOOL  ok = ::ReadFile(h, text.data(), static_cast<DWORD>(text.size()), &n, nullptr);
+    ::CloseHandle(h);
+    if (!ok)
+        fail("Cannot read", file);
+    if (n > max_private_file)
+        throw std::runtime_error(file + " is larger than " + std::to_string(max_private_file) + " bytes");
+    text.resize(n);
+    return text;
+}
+
+void write_private_file(const std::string& file, const std::string& content)
+{
+    const std::wstring wfile = boost::nowide::widen(file);
+    const auto         slash = wfile.find_last_of(L"\\/");
+    if (slash != std::wstring::npos && slash > 0 && wfile[slash - 1] != L':')
+        make_private_dir(wfile.substr(0, slash), boost::nowide::narrow(wfile.substr(0, slash)));
+    remove_private_file(file);
+    win::OwnerOnly security;
+    const HANDLE   h = ::CreateFileW(wfile.c_str(), GENERIC_WRITE, 0, security.get(), CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        fail("Cannot create", file);
+    DWORD      written = 0;
+    const bool ok      = ::WriteFile(h, content.data(), static_cast<DWORD>(content.size()), &written, nullptr) && written == content.size();
+    ::CloseHandle(h);
+    if (!ok) {
+        ::DeleteFileW(wfile.c_str());
+        fail("Cannot write", file);
+    }
+}
+
+void remove_private_file(const std::string& file)
+{
+    if (!::DeleteFileW(boost::nowide::widen(file).c_str()) && ::GetLastError() != ERROR_FILE_NOT_FOUND && ::GetLastError() != ERROR_PATH_NOT_FOUND)
+        fail("Cannot delete", file);
 }
 
 #elif defined(__linux__) || defined(__APPLE__)
@@ -177,23 +218,59 @@ std::string load_or_create_token(const std::string& file)
     if (errno != EEXIST)
         fail("Cannot create", file);
 
-    fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0)
-        fail("Cannot open", file);
-    struct stat st{};
-    if (::fstat(fd, &st) != 0 || st.st_uid != ::getuid() || (st.st_mode & 077) != 0) {
-        ::close(fd);
-        throw std::runtime_error("Refusing to use " + file + ": it must be owned by this user with mode 0600");
-    }
-    char          buf[128];
-    const ssize_t n = ::read(fd, buf, sizeof buf);
-    ::close(fd);
-    std::string token(buf, n > 0 ? static_cast<std::size_t>(n) : 0);
+    std::string token = read_private_file(file).value_or(std::string());
     while (!token.empty() && (token.back() == '\n' || token.back() == '\r' || token.back() == ' '))
         token.pop_back();
     if (token.size() < 32)
         throw std::runtime_error("The MCP token in " + file + " is too short; delete the file to generate a new one");
     return token;
+}
+
+std::optional<std::string> read_private_file(const std::string& file)
+{
+    const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
+        if (errno == ENOENT)
+            return std::nullopt;
+        fail("Cannot open", file);
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::getuid() || (st.st_mode & 077) != 0) {
+        ::close(fd);
+        throw std::runtime_error("Refusing to use " + file + ": it must be owned by this user with mode 0600");
+    }
+    std::string   text(max_private_file + 1, '\0');
+    const ssize_t n = ::read(fd, text.data(), text.size());
+    ::close(fd);
+    if (n < 0)
+        fail("Cannot read", file);
+    if (static_cast<std::size_t>(n) > max_private_file)
+        throw std::runtime_error(file + " is larger than " + std::to_string(max_private_file) + " bytes");
+    text.resize(static_cast<std::size_t>(n));
+    return text;
+}
+
+void write_private_file(const std::string& file, const std::string& content)
+{
+    const auto slash = file.rfind('/');
+    if (slash != std::string::npos && slash > 0)
+        make_private_dir(file.substr(0, slash));
+    remove_private_file(file);
+    const int fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0)
+        fail("Cannot create", file);
+    const bool ok = ::write(fd, content.data(), content.size()) == static_cast<ssize_t>(content.size());
+    ::close(fd);
+    if (!ok) {
+        ::unlink(file.c_str());
+        fail("Cannot write", file);
+    }
+}
+
+void remove_private_file(const std::string& file)
+{
+    if (::unlink(file.c_str()) != 0 && errno != ENOENT)
+        fail("Cannot delete", file);
 }
 
 #else
@@ -202,6 +279,10 @@ std::string load_or_create_token(const std::string&)
 {
     throw std::runtime_error("The AISlicer MCP core is available on Linux, macOS and Windows only");
 }
+
+std::optional<std::string> read_private_file(const std::string&) { throw std::runtime_error("Not available on this platform"); }
+void write_private_file(const std::string&, const std::string&) { throw std::runtime_error("Not available on this platform"); }
+void remove_private_file(const std::string&) {}
 
 #endif
 

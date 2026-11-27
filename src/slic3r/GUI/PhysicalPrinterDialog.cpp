@@ -64,6 +64,7 @@
 #include "OAuthDialog.hpp"
 #include "SimplyPrint.hpp"
 #include "3DPrinterOS.hpp"
+#include "aislicer/elegoo/ElegooCloudHost.hpp" // AISlicer
 
 namespace Slic3r {
 namespace GUI {
@@ -177,6 +178,15 @@ void PhysicalPrinterDialog::build_printhost_settings(ConfigOptionsGroup* m_optgr
         m_printhost_browse_btn->Bind(wxEVT_BUTTON, [=](wxCommandEvent& e) {
             const auto host_type = m_config->opt_enum<PrintHostType>("host_type");
 
+            // AISlicer: the printers of the signed-in Elegoo account, by serial number.
+            if (host_type == htElegooCloud) {
+                if (const std::string serial = AISlicer::elegoo::ElegooCloudHost::browse(this); !serial.empty()) {
+                    m_optgroup->set_value("print_host", from_u8(serial), true);
+                    m_optgroup->get_field("print_host")->field_changed();
+                }
+                return;
+            }
+
             // Creality K-series printers announce themselves via DNS-SD under a
             // per-device-unique service type _Creality-<MAC-hex>._udp, so the
             // standard fixed-service-name Bonjour browser does not find them.
@@ -249,7 +259,10 @@ void PhysicalPrinterDialog::build_printhost_settings(ConfigOptionsGroup* m_optgr
                 result = host->test(msg);
 
                 if (!result && host->is_cloud()) {
-                    if (const auto h = dynamic_cast<SimplyPrint*>(host.get()); h) {
+                    if (const auto h = dynamic_cast<AISlicer::elegoo::ElegooCloudHost*>(host.get()); h) { // AISlicer
+                        if (AISlicer::elegoo::ElegooCloudHost::login(this, msg))
+                            result = h->test(msg);
+                    } else if (const auto h = dynamic_cast<SimplyPrint*>(host.get()); h) {
                         OAuthDialog dlg(this, h->get_oauth_params());
                         dlg.ShowModal();
 
@@ -738,6 +751,13 @@ void PhysicalPrinterDialog::update(bool printer_change)
         for (const char *opt_key : { "printhost_user", "printhost_password" })
             m_optgroup->show_field(opt_key, auth_type == AuthorizationType::atUserPassword);
     }
+
+    // AISlicer: an Elegoo account printer is named by the serial number Browse fills in; it has no
+    // key, web UI or certificate of its own.
+    if (tech == ptFFF && m_config->opt_enum<PrintHostType>("host_type") == htElegooCloud)
+        for (const char* key : {"printhost_apikey", "printhost_authorization_type", "print_host_webui", "printhost_cafile",
+                                "printhost_ssl_ignore_revoke"})
+            m_optgroup->hide_field(key);
 
     // The "Generate API Key" button is only meaningful for UltiMaker printers.
     if (m_printhost_generate_creds_btn)

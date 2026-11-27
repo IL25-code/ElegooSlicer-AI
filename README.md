@@ -38,7 +38,7 @@ You ask, the agent works in the slicer:
 - **Compares slices.** `slice.compare` shows time, filament and settings differences between two
   G-code files.
 - **Prints.** Upload to Moonraker/Klipper, OctoPrint, PrusaLink and other OrcaSlicer print hosts,
-  and to an Elegoo Centauri Carbon 2 on the local network.
+  and to an Elegoo Centauri Carbon 2 on the local network or through your Elegoo account.
 - **Every change can be undone.** Each agent action is one undo step, named `AI: <tool>`.
 
 ## You stay in control
@@ -113,6 +113,10 @@ AISlicer stands on the work of many people:
 - The [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk) (Apache-2.0) for the
   adapter.
 
+- Elegoo's [elegoo-link](https://github.com/ELEGOO-3D/elegoo-link) SDK (Apache-2.0) for printing
+  through an Elegoo account, and [ElegooSlicer](https://github.com/elegooofficial/ElegooSlicer)
+  (AGPL-3.0), whose sign-in and cloud printing AISlicer follows.
+
 AISlicer is not affiliated with or endorsed by OrcaSlicer, Bambu Lab, Prusa Research or Elegoo.
 
 ## License
@@ -125,3 +129,7 @@ AISlicer is not affiliated with or endorsed by OrcaSlicer, Bambu Lab, Prusa Rese
   generator (GPL-3.0), itself adapted from Sineos' generator for Marlin (GPL-3.0).
 - The **Bambu networking plugin** is based on non-free libraries from Bambu Lab. It is optional
   and provides extended functions for Bambu Lab printers.
+- Printing through an Elegoo account uses **Agora's RTM library**, a closed binary that comes with
+  Elegoo's SDK. The build downloads it and places it next to AISlicer; it is not part of this
+  repository and its terms do not allow passing it on, so builds that contain it are for your own
+  use. `resources/cert/cacert.pem` is Mozilla's CA bundle as published by curl (MPL-2.0).

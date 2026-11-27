@@ -337,6 +337,59 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
   step could bound. The CANVAS trays are read before the confirmation so the dialog shows which
   tray feeds which filament. The session runs on the tool's pool thread or the upload thread, never
   on the UI thread, with a 10 s timeout per step.
+- **Elegoo account (cloud)** (DECISIONS.md #24, `src/aislicer/elegoo/`). A printer bound to the
+  owner's Elegoo account is a printer preset whose connection type is "Elegoo account (cloud)"
+  (`host_type elegoo_cloud`, `ElegooCloudHost`, a `PrintHost`); its `print_host` holds the printer's
+  serial number, not an address, so the device tab shows a static page
+  (`resources/web/aislicer/elegoo_cloud.html`) and nothing is ever resolved or fetched from it.
+  - *The SDK* is behind `CloudService`, the part of elegoo-link AISlicer uses; `SdkCloudService.cpp`
+    is the only file that includes it, and a build without it (`AISLICER_ELEGOO_CLOUD` off, the
+    default on macOS) gets a service whose calls all say so. The SDK is a process singleton, set up
+    on the UI thread when the first such printer host is made: region from the app's region
+    setting (China: `matrix.elegoo.com.cn`, else `matrix.elegoo.com`), the CA bundle
+    `resources/cert/cacert.pem` for its HTTPS and MQTT over TLS (Mozilla's roots, as ElegooSlicer
+    ships them; OpenSSL has no system store on Windows), its own log off, and Agora's log in the
+    owner-only `<datadir>/aislicer/agora_rtm.log`, since both may hold ids.
+  - *Sign-in* opens from the Connection dialog (Login/Test when no session is open, or Browse):
+    a web view on `https://www.nexprint.com/account/slicer-login` (`.cn` for China) with
+    language, region, theme and a random device id kept in `<datadir>/aislicer/elegoo_device_id`.
+    It speaks ElegooSlicer's bridge: the page posts `{id, method, params, type: "request"}`
+    through `window.wx.postMessage`, AISlicer answers with `HandleStudio({id, method, type:
+    "response", code, message, data})`, sends the device id after `report.ready`, opens https
+    links of `report.websiteOpen` in the browser, and takes the tokens from `report.userInfo`.
+    Page messages are never logged. The dialog says that the account allows one cloud session.
+  - *The session* (`CloudAccount`): the tokens and user id are kept only in
+    `<datadir>/aislicer/elegoo_account.json`, written like the MCP token (owner-only file and
+    folder, `write_private_file`), with the region; a session of the other region is not used.
+    The first cloud call after a start resumes it (`setHttpCredential`). Before each call the
+    tokens are refreshed once half the access token's lifetime has passed (ElegooSlicer's rule);
+    a refused refresh ends the session, a network failure keeps it for the next try. Times from
+    the page are taken as milliseconds, or as seconds below 10^11. When the SDK reports that the
+    account signed in elsewhere, AISlicer drops the session and the file and shows a
+    notification: resuming would sign the other client out in turn. Log Out signs out at Elegoo
+    and deletes the file.
+  - *Secrets*: the tokens, the user id, serial numbers and the SDK's printer ids go through
+    `add_secret`, so tool results, tool errors and log lines show `***`; `printer.list` gives no
+    URL for these printers.
+  - *Print*: the printer is looked up in the account's list by serial number, refused when
+    offline, then `uploadFile` sends the file to Elegoo's storage and has the printer download it
+    (progress 0 to 100, cancel through the progress callback); with the StartPrint post action,
+    `startPrint` follows over RTM with the slot map, bed type (smooth unless the plate is
+    Textured PEI), time-lapse and leveling; a printer without bed mesh data is started again
+    with leveling forced, as ElegooSlicer does. A start that fails after the upload says that
+    the file is on the printer. The Print button's send dialog is the generic one; a hook after it
+    (`ElegooCloudHost::prepare_send`) adds the bed type and, for Upload and Print, reads the
+    CANVAS trays (on the UI thread under a busy cursor, as the Flashforge send does), matches them
+    with the CC2 rule (#22) and, with a CANVAS connected, shows the mapping with Yes and No; No
+    cancels the send. For an agent, the trays are read before the confirmation dialog, which shows
+    the mapping, and the StartPrint post action is set only after a Yes, so a No or no answer
+    uploads without starting.
+  - *Build*: `deps/elegoolink` builds the SDK at a pinned commit with a patch step that defines
+    `ENABLE_CLOUD_FEATURES` (the option alone compiles the cloud sources without the macro
+    they test). Agora's `agora_rtm_sdk` and `aosl` libraries come with the SDK's repository, are
+    installed into the deps prefix and copied next to AISlicer after each build; they are never
+    committed. Windows delay-loads `agora_rtm_sdk.dll`, so programs that link `libslic3r_gui`
+    without it start; the app loads it on the first cloud call.
 - **Printer input is untrusted.** MQTT packets above 1 MiB are refused before they are read, and
   malformed packets end the step with `PRECONDITION_FAILED`. Printer JSON is read through
   `cc2::json_int`/`json_text`, which give a default for a missing or mistyped field or a value that

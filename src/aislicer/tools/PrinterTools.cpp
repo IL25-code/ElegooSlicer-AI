@@ -489,6 +489,12 @@ ToolDef upload_tool()
                     upload.extended_info["plateindex"] = std::to_string(index + 1);
                 if (cc2)
                     target = cc2_target(*job->printhost, printer.config);
+                // The cloud plugin's bridge starts whatever it receives, so an upload there would
+                // start a print without the person's Yes, even with start false or after a No.
+                if (cc2 && cc2::is_loopback(target.host))
+                    throw ToolError("PRECONDITION_FAILED", "\"" + printer.name + "\" sends prints through the Elegoo CC2 Cloud plugin, "
+                                                           "which starts every upload by itself; AI agents cannot upload to it. "
+                                                           "Press Print in AISlicer instead");
                 if (cc2 && want_start) {
                     uses   = plate_uses(slice);
                     smooth = p.get_partplate_list().get_curr_plate()->get_bed_type(true) != btPTE;

@@ -109,6 +109,15 @@ TEST_CASE("Printer JSON is read defensively and printer text is bounded", "[AISl
     CHECK(ip_literal("192.168.1.2") == "192.168.1.2");
     CHECK(ip_literal("fe80::1") == "fe80::1");
     CHECK(error_code([] { ip_literal("printer.local"); }) == "PRECONDITION_FAILED");
+    CHECK(is_loopback("127.0.0.1"));
+    CHECK(is_loopback("127.8.9.10"));
+    CHECK(is_loopback("::1"));
+    CHECK(is_loopback("::ffff:127.0.0.1"));
+    CHECK(is_loopback("LocalHost"));
+    CHECK_FALSE(is_loopback("192.168.1.2"));
+    CHECK_FALSE(is_loopback("::ffff:192.168.1.2"));
+    CHECK_FALSE(is_loopback("printer.local"));
+    CHECK_FALSE(is_loopback(""));
 }
 
 TEST_CASE("CC2 messages carry the fields the printer expects", "[AISlicer][Cc2Lan]")

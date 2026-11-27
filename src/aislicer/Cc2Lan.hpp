@@ -67,6 +67,9 @@ bool valid_serial(const std::string& serial);
 // The printer's address as an IP address. Host names are refused rather than resolved, since a
 // lookup cannot be bounded by the step's timeout. Throws ToolError PRECONDITION_FAILED.
 std::string ip_literal(const std::string& host);
+// True for "localhost" and loopback addresses (127.0.0.0/8, ::1, ::ffff:127.x.x.x). A CC2 at such an
+// address is the Elegoo CC2 Cloud plugin's bridge, which starts every file it is sent.
+bool is_loopback(const std::string& host);
 
 // "1_PC_" and four random digits, as the SDK names its clients.
 std::string make_client_id();

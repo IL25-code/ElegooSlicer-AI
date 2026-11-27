@@ -470,6 +470,9 @@ if((REV_PARSE_RESULT EQUAL 0) AND (REV_PARSE_OUTPUT STREQUAL "true"))
 endif ()
 
 include(OCCT/OCCT.cmake)
+include(ixwebsocket/ixwebsocket.cmake)
+include(PahoMqttCpp/PahoMqttCpp.cmake)
+include(elegoolink/elegoolink.cmake)
 include(OpenCV/OpenCV.cmake)
 include(python3/python3.cmake)
 include(wxInspector/wxInspector.cmake)
@@ -499,6 +502,7 @@ set(_dep_list
     dep_FFMPEG
     dep_Assimp
     ${DATACHANNEL_PKG}
+    dep_elegoolink
     )
 
 if (MSVC)

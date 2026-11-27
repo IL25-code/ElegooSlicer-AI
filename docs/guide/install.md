@@ -63,6 +63,12 @@ cmd /c "C:\dev\AISlicer\build_win.bat -s --tests -j 4"
 
 - The first `build_win.bat` line builds the libraries AISlicer needs into `deps\build` (about 35
   minutes). You do this only once.
+- The libraries include Elegoo's **elegoo-link** SDK for printing through your Elegoo account.
+  It brings the **Agora RTM** library (`agora_rtm_sdk.dll`, `libaosl.dll`), a closed binary from
+  Elegoo's SDK repository that prints are started through. It is downloaded during this step and
+  copied next to AISlicer; it is never in AISlicer's repository, and its terms do not allow giving
+  it to others, so keep builds that contain it to yourself. If you built the libraries before
+  this was added, run the first line again: it builds only what is new.
 - The second builds AISlicer itself into `build\` (about 50 minutes the first time, under a
   minute for small changes later).
 - `-j 4` limits the build to 4 parallel compilers, which keeps memory use under 8 GB. On a
@@ -123,6 +129,9 @@ cd ~/AISlicer
 cd tools/aislicer-mcp && cargo build --release
 ```
 
+- `-d` also builds Elegoo's elegoo-link SDK, which brings Agora's closed RTM library
+  (`libagora_rtm_sdk.so`, `libaosl.so`); see the Windows notes above. Run `-d` again after
+  updating if you built the libraries before it was added.
 - Install `ccache` for much faster rebuilds.
 - If you have Homebrew on your `PATH`, build with a system-only `PATH`. Otherwise CMake picks up
   Homebrew's libraries. See [06-build-ci.md](../plan/06-build-ci.md#first-build).

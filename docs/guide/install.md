@@ -50,9 +50,6 @@ git config core.autocrlf false
 The guides use `C:\dev\AISlicer`. Any short path without spaces works, but change it in the
 commands.
 
-> The AISlicer work currently lives on the `feature/m6-hardening` branch, until it is merged
-> into `main`. Until then, run `git checkout feature/m6-hardening` after cloning.
-
 ### 3. Build AISlicer
 
 Open a new PowerShell window and run, one line at a time:
@@ -123,7 +120,6 @@ sudo apt install git curl
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh      # Rust, for the adapter
 git clone https://github.com/IL25-code/AISlicer.git ~/AISlicer
 cd ~/AISlicer
-git checkout feature/m6-hardening   # until the work is merged into main
 
 ./build_linux.sh -u                 # system packages (asks for your sudo password)
 ./build_linux.sh -d                 # libraries into deps/build, once

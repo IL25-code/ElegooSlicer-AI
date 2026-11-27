@@ -389,7 +389,9 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
     they test). Agora's `agora_rtm_sdk` and `aosl` libraries come with the SDK's repository, are
     installed into the deps prefix and copied next to AISlicer after each build; they are never
     committed. Windows delay-loads `agora_rtm_sdk.dll`, so programs that link `libslic3r_gui`
-    without it start; the app loads it on the first cloud call.
+    without it start; the app loads it on the first cloud call. Linux links the installed copies
+    and makes the executable need `libaosl.so` itself: the Agora library needs it but has no
+    RUNPATH, and an executable's RUNPATH does not reach its libraries' own dependencies.
 - **Printer input is untrusted.** MQTT packets above 1 MiB are refused before they are read, and
   malformed packets end the step with `PRECONDITION_FAILED`. Printer JSON is read through
   `cc2::json_int`/`json_text`, which give a default for a missing or mistyped field or a value that

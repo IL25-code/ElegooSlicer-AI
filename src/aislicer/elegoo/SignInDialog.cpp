@@ -257,6 +257,8 @@ private:
         m_error = error;
         m_note->SetLabel(error);
         m_note->Wrap(FromDIP(480));
+        // The dialog grows to the wrapped text, so the whole message shows.
+        GetSizer()->SetSizeHints(this);
         Layout();
     }
 

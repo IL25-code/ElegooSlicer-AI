@@ -356,8 +356,12 @@ Non-modal progress dialogs (`ProgressDialog`) are left alone; they do not block.
     It speaks ElegooSlicer's bridge: the page posts `{id, method, params, type: "request"}`
     through `window.wx.postMessage`, AISlicer answers with `HandleStudio({id, method, type:
     "response", code, message, data})`, sends the device id after `report.ready`, opens https
-    links of `report.websiteOpen` in the browser, and takes the tokens from `report.userInfo`.
-    Page messages are never logged. The dialog says that the account allows one cloud session.
+    links of `report.websiteOpen` in the browser, and takes the tokens from `report.userInfo`, only
+    while the web view is on an https page of `nexprint.com`, `nexprint.cn`, `elegoo.com` or
+    `elegoo.cn` or a subdomain (the page starts on `www.nexprint.com` and hands the data over from
+    `account.elegoo.com`); a refusal says so in the dialog. A message encoded twice (a JSON string
+    holding the object) is read too. Page message contents are never logged: the log names the
+    method, the type and the page's scheme and host. The dialog says that the account allows one cloud session.
   - *The session* (`CloudAccount`): the tokens and user id are kept only in
     `<datadir>/aislicer/elegoo_account.json`, written like the MCP token (owner-only file and
     folder, `write_private_file`), with the region; a session of the other region is not used.

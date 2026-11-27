@@ -147,6 +147,11 @@ TEST_CASE("Account data is taken only from Elegoo's sign-in sites over https", "
     CHECK(is_sign_in_site("https://nexprint.com/"));
     CHECK(is_sign_in_site("https://account.nexprint.cn/callback#done"));
     CHECK(is_sign_in_site("HTTPS://WWW.NEXPRINT.COM:443/x"));
+    CHECK(is_sign_in_site("https://account.elegoo.com/slicer"));
+    CHECK(is_sign_in_site("https://elegoo.cn/"));
+    CHECK_FALSE(is_sign_in_site("https://evilelegoo.com/"));
+    CHECK_FALSE(is_sign_in_site("https://elegoo.com.evil.com/"));
+    CHECK_FALSE(is_sign_in_site("http://account.elegoo.com/"));
     CHECK_FALSE(is_sign_in_site("http://www.nexprint.com/"));
     CHECK_FALSE(is_sign_in_site("https://evilnexprint.com/"));
     CHECK_FALSE(is_sign_in_site("https://nexprint.com.evil.io/"));

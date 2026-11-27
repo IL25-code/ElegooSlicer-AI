@@ -133,7 +133,8 @@ bool is_sign_in_site(const std::string& url)
     const auto [scheme, host] = scheme_host(url);
     if (scheme != "https")
         return false;
-    for (const std::string domain : {"nexprint.com", "nexprint.cn"})
+    // The sign-in page is on nexprint; the account data comes from Elegoo's account site.
+    for (const std::string domain : {"nexprint.com", "nexprint.cn", "elegoo.com", "elegoo.cn"})
         if (host == domain || boost::algorithm::ends_with(host, "." + domain))
             return true;
     return false;

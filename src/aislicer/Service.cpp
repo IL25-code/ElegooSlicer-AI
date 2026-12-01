@@ -48,12 +48,13 @@ std::string socket_path()
         return path;
 #ifdef _WIN32
     // Pipe names share one namespace for all sessions, so the user's SID makes the name per user.
-    return R"(\\.\pipe\aislicer-)" + boost::nowide::narrow(win::current_user_sid());
+    // ElegooSlicer AI: its own pipe name, so it can run next to AISlicer.
+    return R"(\\.\pipe\elegooslicerai-)" + boost::nowide::narrow(win::current_user_sid());
 #else
     const std::string runtime = env("XDG_RUNTIME_DIR");
     if (runtime.empty())
         throw std::runtime_error("XDG_RUNTIME_DIR is not set; set AISLICER_SOCKET to choose the socket path");
-    return runtime + "/aislicer/rpc.sock";
+    return runtime + "/elegooslicerai/rpc.sock";
 #endif
 }
 

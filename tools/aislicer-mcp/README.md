@@ -49,7 +49,7 @@ needed; the adapter refuses a pipe served by a process of another user.
 
 | Variable | Default on Linux and macOS | Default on Windows |
 |---|---|---|
-| `AISLICER_SOCKET` | `$XDG_RUNTIME_DIR/aislicer/rpc.sock` | `\\.\pipe\aislicer-<user SID>` |
-| `AISLICER_TOKEN_FILE` | `$XDG_CONFIG_HOME/AISlicer/aislicer/mcp_token`, else `~/.config/AISlicer/aislicer/mcp_token` | `%APPDATA%\AISlicer\aislicer\mcp_token` |
+| `AISLICER_SOCKET` | `$XDG_RUNTIME_DIR/elegooslicerai/rpc.sock` | `\\.\pipe\elegooslicerai-<user SID>` |
+| `AISLICER_TOKEN_FILE` | `$XDG_CONFIG_HOME/ElegooSlicerAI/aislicer/mcp_token`, else `~/.config/ElegooSlicerAI/aislicer/mcp_token` | `%APPDATA%\ElegooSlicerAI\aislicer\mcp_token` |
 
 Core tool names use dots (`model.import`); MCP names use underscores (`model_import`).

@@ -42,7 +42,8 @@ pub struct Config {
 
 impl Config {
     /// `AISLICER_SOCKET` / `AISLICER_TOKEN_FILE`, else the defaults from 08-core-protocol.md: the
-    /// per-user pipe and `%APPDATA%\AISlicer` on Windows.
+    /// per-user pipe and `%APPDATA%\ElegooSlicerAI` on Windows (ElegooSlicer AI's own names, so it
+    /// can run next to AISlicer).
     #[cfg(windows)]
     pub fn from_env() -> Result<Config, String> {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -50,11 +51,11 @@ impl Config {
             Some(s) => s,
             None => {
                 let sid = crate::win::current_user_sid().ok_or("cannot read this user's SID; set AISLICER_SOCKET")?;
-                PathBuf::from(format!(r"\\.\pipe\aislicer-{sid}"))
+                PathBuf::from(format!(r"\\.\pipe\elegooslicerai-{sid}"))
             }
         };
         let token_file = var("AISLICER_TOKEN_FILE")
-            .or_else(|| var("APPDATA").map(|d| d.join(r"AISlicer\aislicer\mcp_token")))
+            .or_else(|| var("APPDATA").map(|d| d.join(r"ElegooSlicerAI\aislicer\mcp_token")))
             .ok_or("set AISLICER_TOKEN_FILE or APPDATA")?;
         Ok(Config { socket, token_file })
     }
@@ -64,11 +65,11 @@ impl Config {
     pub fn from_env() -> Result<Config, String> {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let socket = var("AISLICER_SOCKET")
-            .or_else(|| var("XDG_RUNTIME_DIR").map(|d| d.join("aislicer/rpc.sock")))
+            .or_else(|| var("XDG_RUNTIME_DIR").map(|d| d.join("elegooslicerai/rpc.sock")))
             .ok_or("set AISLICER_SOCKET or XDG_RUNTIME_DIR")?;
         let token_file = var("AISLICER_TOKEN_FILE")
-            .or_else(|| var("XDG_CONFIG_HOME").map(|d| d.join("AISlicer/aislicer/mcp_token")))
-            .or_else(|| var("HOME").map(|d| d.join(".config/AISlicer/aislicer/mcp_token")))
+            .or_else(|| var("XDG_CONFIG_HOME").map(|d| d.join("ElegooSlicerAI/aislicer/mcp_token")))
+            .or_else(|| var("HOME").map(|d| d.join(".config/ElegooSlicerAI/aislicer/mcp_token")))
             .ok_or("set AISLICER_TOKEN_FILE or HOME")?;
         Ok(Config { socket, token_file })
     }
@@ -221,7 +222,7 @@ impl Adapter {
                 CallToolResult::structured(json!({"connected": true, "tools": conn.tools.len()}))
             }
             Err(e) => error_result(json!({"connected": false, "error": e.to_string(),
-                "hint": "Start AISlicer with MCP enabled (AISLICER_MCP=1), then call aislicer_status again."})),
+                "hint": "Start ElegooSlicer AI with MCP enabled (Preferences > AI agent connection (MCP), or AISLICER_MCP=1), then call aislicer_status again."})),
         }
     }
 }
@@ -237,8 +238,9 @@ impl ServerHandler for Adapter {
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Operates the AISlicer 3D slicer. Tools mirror the GUI: import models, change settings, \
-                 slice, export G-code, render previews. If only aislicer_status is listed, AISlicer is \
+                "Operates the ElegooSlicer AI 3D slicer (AISlicer for Elegoo printers). Tools mirror the GUI: \
+                 import models, change settings, slice, export G-code, render previews. If only aislicer_status \
+                 is listed, ElegooSlicer AI is \
                  not running with MCP enabled.",
             )
     }

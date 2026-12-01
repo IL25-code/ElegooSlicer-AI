@@ -102,7 +102,7 @@ cd C:\dev\AISlicer\tools\aislicer-mcp; cargo test --release
 ```
 
 The first time, OrcaSlicer's setup wizard asks for your printers and filaments, as usual.
-AISlicer keeps its settings in `%APPDATA%\AISlicer`, separate from a normal OrcaSlicer install,
+AISlicer keeps its settings in `%APPDATA%\ElegooSlicerAI`, separate from a normal OrcaSlicer install,
 so both can live side by side.
 
 Then switch MCP on once: **Preferences → General → Features → AI agent connection (MCP)**, and restart AISlicer. It stays on until you turn it off
@@ -145,7 +145,7 @@ variable, for that run only:
 AISLICER_MCP=1 ~/AISlicer/build/src/Release/orca-slicer
 ```
 
-Its settings live in `~/.config/AISlicer/`.
+Its settings live in `~/.config/ElegooSlicerAI/`.
 
 **In WSL2:** WSLg works for using AISlicer, but the automated tests need
 `guiApplications=false`. More notes are in
@@ -194,8 +194,8 @@ The adapter finds AISlicer by these defaults. Set the variables only for an unus
 
 | Variable | Windows default | Linux default |
 |---|---|---|
-| `AISLICER_SOCKET` | `\\.\pipe\aislicer-<your user SID>` | `$XDG_RUNTIME_DIR/aislicer/rpc.sock` |
-| `AISLICER_TOKEN_FILE` | `%APPDATA%\AISlicer\aislicer\mcp_token` | `~/.config/AISlicer/aislicer/mcp_token` |
+| `AISLICER_SOCKET` | `\\.\pipe\elegooslicerai-<your user SID>` | `$XDG_RUNTIME_DIR/elegooslicerai/rpc.sock` |
+| `AISLICER_TOKEN_FILE` | `%APPDATA%\ElegooSlicerAI\aislicer\mcp_token` | `~/.config/ElegooSlicerAI/aislicer/mcp_token` |
 
 ---
 

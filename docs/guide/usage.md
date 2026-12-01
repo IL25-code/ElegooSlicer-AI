@@ -235,5 +235,5 @@ Your account signed in on another client, such as ElegooSlicer. Sign in again wi
 Generate the locale: `sudo locale-gen en_US.UTF-8`.
 
 **Something else.**
-AISlicer's log is in the `log` folder of its settings folder (`%APPDATA%\AISlicer\log` or
-`~/.config/AISlicer/log`). Secrets are masked in it, so you can share it in an issue.
+AISlicer's log is in the `log` folder of its settings folder (`%APPDATA%\ElegooSlicerAI\log` or
+`~/.config/ElegooSlicerAI/log`). Secrets are masked in it, so you can share it in an issue.

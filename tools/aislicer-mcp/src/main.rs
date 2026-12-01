@@ -18,8 +18,8 @@ Usage: aislicer-mcp [--version | --help]
 
 Speaks MCP on stdin/stdout and forwards tool calls to AISlicer over a Unix socket.
 Environment:
-  AISLICER_SOCKET      core socket (default $XDG_RUNTIME_DIR/aislicer/rpc.sock)
-  AISLICER_TOKEN_FILE  auth token file (default ~/.config/AISlicer/aislicer/mcp_token)
+  AISLICER_SOCKET      core socket (default $XDG_RUNTIME_DIR/elegooslicerai/rpc.sock)
+  AISLICER_TOKEN_FILE  auth token file (default ~/.config/ElegooSlicerAI/aislicer/mcp_token)
 ";
 
 #[cfg(windows)]
@@ -29,8 +29,8 @@ Usage: aislicer-mcp [--version | --help]
 
 Speaks MCP on stdin/stdout and forwards tool calls to AISlicer over a named pipe.
 Environment:
-  AISLICER_SOCKET      core pipe (default \\.\pipe\aislicer-<your user SID>)
-  AISLICER_TOKEN_FILE  auth token file (default %APPDATA%\AISlicer\aislicer\mcp_token)
+  AISLICER_SOCKET      core pipe (default \\.\pipe\elegooslicerai-<your user SID>)
+  AISLICER_TOKEN_FILE  auth token file (default %APPDATA%\ElegooSlicerAI\aislicer\mcp_token)
 ";
 
 fn main() -> ExitCode {

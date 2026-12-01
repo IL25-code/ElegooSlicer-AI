@@ -15,7 +15,7 @@ git diff --stat <upstream base> -- . ':!docs' ':!src/aislicer' ':!tests/aislicer
 
 | File | Change | Why |
 |---|---|---|
-| `version.inc` | `SLIC3R_APP_NAME`, `SLIC3R_APP_KEY` = `AISlicer` | App name, data directory `~/.config/AISlicer` |
+| `version.inc` | `SLIC3R_APP_NAME`, `SLIC3R_APP_KEY` = `ElegooSlicerAI` | App name, data directory `~/.config/ElegooSlicerAI` |
 | `src/libslic3r/libslic3r.h` | `SLIC3R_APP_FULL_NAME`, `GCODEVIEWER_APP_NAME`, `GCODEVIEWER_APP_KEY` | Window titles, G-code viewer key |
 | `src/libslic3r/utils.cpp` | `header_slic3r_generated()` keeps the `OrcaSlicer` prefix | Printer firmware and Moonraker recognise the G-code (decision 5) |
 | `src/libslic3r/Config.cpp` | the matching header check in `load_from_gcode_file` | G-code written by AISlicer loads back |

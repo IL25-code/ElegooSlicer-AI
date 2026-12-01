@@ -8,9 +8,9 @@
 #include <initializer_list>
 #include <limits>
 #include <utility>
-#define SLIC3R_APP_FULL_NAME "AISlicer"
-#define GCODEVIEWER_APP_NAME "AISlicer G-code Viewer"
-#define GCODEVIEWER_APP_KEY  "AISlicerGcodeViewer"
+#define SLIC3R_APP_FULL_NAME "ElegooSlicer AI"
+#define GCODEVIEWER_APP_NAME "ElegooSlicer AI G-code Viewer"
+#define GCODEVIEWER_APP_KEY  "ElegooSlicerAIGcodeViewer"
 #define GCODEVIEWER_BUILD_ID std::string("OrcaSlicer G-code Viewer-") + std::string(SLIC3R_VERSION) + std::string("-RC")
 
 // this needs to be included early for MSVC (listing it in Build.PL is not enough)

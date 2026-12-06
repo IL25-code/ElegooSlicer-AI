@@ -5,10 +5,10 @@
 RequestExecutionLevel admin
 
 ; 安装程序初始定义常量
-!define PRODUCT_NAME "ElegooSlicer"
+!define PRODUCT_NAME "ElegooSlicer AI" ; AISlicer: own product, uninstall key and folder, next to ElegooSlicer
 !define PRODUCT_PUBLISHER "Shenzhen Elegoo Technology Co.,Ltd"
 ;!define PRODUCT_WEB_SITE "https://www.elegoo.com"
-!define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\elegoo-slicer.exe"
+!define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\elegoo-slicer-ai.exe"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_UNINST_ROOT_KEY "HKLM"
 !define PRODUCT_STARTMENU_REGVAL "NSIS:StartMenuDir"
@@ -19,11 +19,11 @@ RequestExecutionLevel admin
 SetCompressor lzma
 
 VIProductVersion "${PRODUCT_VERSION}"
-VIAddVersionKey "ProductName" "ElegooSlicer"
+VIAddVersionKey "ProductName" "ElegooSlicer AI"
 VIAddVersionKey "FileVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "CompanyName" "Shenzhen Elegoo Technology Co., Ltd" 
-VIAddVersionKey "FileDescription" "ElegooSlicer"
+VIAddVersionKey "FileDescription" "ElegooSlicer AI"
 VIAddVersionKey "LegalCopyright" ""
 
 ; ------ MUI 现代界面定义 (1.67 版本以上兼容) ------
@@ -51,7 +51,7 @@ VIAddVersionKey "LegalCopyright" ""
 ; 开始菜单设置页面
 var ICONS_GROUP
 ;!define MUI_STARTMENUPAGE_NODISABLE
-!define MUI_STARTMENUPAGE_DEFAULTFOLDER "ElegooSlicer"
+!define MUI_STARTMENUPAGE_DEFAULTFOLDER "ElegooSlicer AI"
 !define MUI_STARTMENUPAGE_REGISTRY_ROOT "${PRODUCT_UNINST_ROOT_KEY}"
 !define MUI_STARTMENUPAGE_REGISTRY_KEY "${PRODUCT_UNINST_KEY}"
 !define MUI_STARTMENUPAGE_REGISTRY_VALUENAME "${PRODUCT_STARTMENU_REGVAL}"
@@ -87,8 +87,8 @@ LangString MUI_STARTMENUPAGE_TEXT ${LANG_CHINESE_SIMPLIFIED} "不创建快捷方式"
 ; ------ MUI 现代界面定义结束 ------
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile ".\build\ElegooSlicer_Windows_Installer_V${PRODUCT_VERSION}.exe"
-InstallDir "$PROGRAMFILES64\ElegooSlicer"
+OutFile ".\build\ElegooSlicer_AI_Windows_Installer_V${PRODUCT_VERSION}.exe"
+InstallDir "$PROGRAMFILES64\ElegooSlicerAI"
 InstallDirRegKey HKLM "${PRODUCT_UNINST_KEY}" "UninstallString"
 ShowInstDetails show
 ShowUnInstDetails show
@@ -97,10 +97,10 @@ Section "MainSection" SEC01
   ; set shell context to all users
   SetShellVarContext all
 
-  ${WordFind} "$INSTDIR" "ElegooSlicer" "E+1{" $R0
+  ${WordFind} "$INSTDIR" "ElegooSlicerAI" "E+1{" $R0
   IfErrors notfound end
   notfound:
-	StrCpy $INSTDIR $INSTDIR\ElegooSlicer	
+	StrCpy $INSTDIR $INSTDIR\ElegooSlicerAI	
   end:
 
   SetOutPath "$INSTDIR"
@@ -111,8 +111,8 @@ Section "MainSection" SEC01
   ; 创建开始菜单快捷方式
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
   CreateDirectory "$SMPROGRAMS\$ICONS_GROUP"
-  CreateShortCut "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer.lnk" "$INSTDIR\elegoo-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
-  CreateShortCut "$DESKTOP\ElegooSlicer.lnk" "$INSTDIR\elegoo-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
+  CreateShortCut "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
+  CreateShortCut "$DESKTOP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
   !insertmacro MUI_STARTMENU_WRITE_END
 SectionEnd
 
@@ -164,7 +164,7 @@ Function UninstallOldVersion
 	RMDir /r $OLD_PATH
 	;旧版本桌面快捷方式放在了public下 默认的卸载程序无法删除掉
 	ReadRegStr $PUBLIC_DESKTOP_PATH HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" "Common Desktop"
-    Delete "$PUBLIC_DESKTOP_PATH\ElegooSlicer.lnk"
+    Delete "$PUBLIC_DESKTOP_PATH\ElegooSlicer AI.lnk"
   ${EndIf}
 FunctionEnd
 
@@ -251,8 +251,8 @@ Section Uninstall
   !insertmacro MUI_STARTMENU_GETFOLDER "Application" $ICONS_GROUP
   Delete "$SMPROGRAMS\$ICONS_GROUP\Uninstall.lnk"
   Delete "$SMPROGRAMS\$ICONS_GROUP\Website.lnk"
-  Delete "$DESKTOP\ElegooSlicer.lnk"
-  Delete "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer.lnk"
+  Delete "$DESKTOP\ElegooSlicer AI.lnk"
+  Delete "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk"
   RMDir "$SMPROGRAMS\$ICONS_GROUP"
 
   RMDir /r "$INSTDIR"

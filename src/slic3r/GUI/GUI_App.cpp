@@ -1105,8 +1105,7 @@ GUI_App::GUI_App()
 {
 	//app config initializes early becasuse it is used in instance checking in ElegooSlicer.cpp
 	this->init_app_config();
-    if (Slic3r::UserNetworkManager::hasPersistedAccount())
-        CrashReporter::init(data_dir());
+    // AISlicer: no Sentry crash reports to Elegoo from this build.
     this->init_download_path();
     // Note: the WebView2 runtime check (init_webview_runtime) used to run here, but
     // the constructor executes before wxWidgets is fully initialized and before the
@@ -5870,6 +5869,7 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
 
 void GUI_App::check_new_version_sf(bool show_tips, int by_user)
 {
+    return; // AISlicer: no Elegoo app updates here, they would replace this build with the official one
 #ifdef __LINUX__
     return; // no version check for linux
 #endif

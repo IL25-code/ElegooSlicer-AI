@@ -973,6 +973,12 @@ else ()
 endif ()
 
 install(FILES ${CMAKE_SOURCE_DIR}/LICENSE.txt DESTINATION ".")
+# AISlicer: the MCP adapter (next to the exe, for the MCP HTTP port) and the Claude Desktop
+# extension, both made by tools/connector/pack.ps1. OPTIONAL so a plain install without them still works.
+if (WIN32)
+    install(FILES "${CMAKE_SOURCE_DIR}/tools/aislicer-mcp/target/release/aislicer-mcp.exe"
+                  "${CMAKE_BINARY_DIR}/connector/ElegooSlicer-AI.mcpb" DESTINATION "." OPTIONAL)
+endif ()
 configure_file(${LIBDIR}/dev-utils/platform/unix/fhs.hpp.in ${LIBDIR_BIN}/dev-utils/platform/unix/fhs.hpp)
 
 set (CPACK_PACKAGE_NAME "ElegooSlicer")

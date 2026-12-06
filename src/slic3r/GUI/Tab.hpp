@@ -381,6 +381,9 @@ public:
 	//BBS update plater presets if update_plater_presets = true
 	void			update_tab_ui(bool update_plater_presets = false);
 	void			load_config(const DynamicPrintConfig& config);
+	// AISlicer: set settings of the edited preset from their text form as a hand edit does, all or
+	// none (throws std::invalid_argument for a bad value). Defined in src/aislicer/TabApply.cpp.
+	void			apply_preset_config_values(const std::vector<std::pair<std::string, std::string>>& values);
 	virtual void	reload_config();
     void            update_mode();
     void            update_visibility();

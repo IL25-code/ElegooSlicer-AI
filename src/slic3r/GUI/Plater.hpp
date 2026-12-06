@@ -23,6 +23,7 @@
 #include "Jobs/PrintJob.hpp"
 #include "Jobs/SendJob.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/ParameterUtils.hpp" // AISlicer: LayerPrintSequence
 #include "libslic3r/PrintBase.hpp"
 
 #include "libslic3r/calib.hpp"
@@ -485,11 +486,14 @@ public:
 
     void send_to_printer(bool isall = false);
     void export_gcode(bool prefer_removable);
+    void export_gcode_to(const boost::filesystem::path& output_path); // AISlicer: no file dialog
     void export_gcode_3mf(bool export_all = false);
+    int  export_gcode_3mf_to(const boost::filesystem::path& output_path, bool export_all); // AISlicer: no file dialog
     void send_gcode_finish(wxString name);
     void export_core_3mf();
     static TriangleMesh combine_mesh_fff(const ModelObject& mo, int instance_id, std::function<void(const std::string&)> notify_func = {});
-    void export_stl(bool extended = false, bool selection_only = false, bool multi_stls = false, FileType file_type = FT_STL);
+    // AISlicer: `path` given (a folder ending in '/' for multi_stls) is used instead of a file dialog.
+    void export_stl(bool extended = false, bool selection_only = false, bool multi_stls = false, FileType file_type = FT_STL, const wxString& path = wxString());
     //BBS: remove amf
     //void export_amf();
     //BBS add extra param for exporting 3mf silence
@@ -531,6 +535,9 @@ public:
     void send_job_finished(wxCommandEvent& evt);
     void publish_job_finished(wxCommandEvent& evt);
     void open_platesettings_dialog(wxCommandEvent& evt);
+    // AISlicer: the Plate Settings dialog's OK, for the current plate, without the dialog.
+    void apply_plate_settings(BedType bed_type, const std::vector<int>& first_layer_seq,
+                              const std::vector<LayerPrintSequence>& other_layers_seq, int print_seq_choice, int spiral_choice);
     void open_filament_map_setting_dialog(wxCommandEvent &evt);
     void on_change_color_mode(SimpleEvent& evt);
 	void eject_drive();

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-latest.schema.json",
+  "manifest_version": "0.3",
+  "name": "elegooslicer-ai",
+  "display_name": "ElegooSlicer AI",
+  "version": "0.1.0",
+  "description": "Lets Claude operate ElegooSlicer AI on this computer: import models, change settings, slice, preview, export G-code and send prints.",
+  "long_description": "Connects Claude Desktop to a running ElegooSlicer AI (the official ElegooSlicer with a built-in MCP server). Claude can import and arrange models, read and change print settings, slice, render previews, compare slices, export G-code and upload to your printers. Starting a print always shows a Yes/No dialog in the slicer first.\n\nTurn the connection on in ElegooSlicer AI: Preferences > General > Features > \"AI agent connection (MCP)\", then restart the slicer. Only your own Windows user account can connect. Ask Claude to run aislicer_status to check the connection.",
+  "author": {
+    "name": "IL25-code",
+    "url": "https://github.com/IL25-code/ElegooSlicer-AI"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IL25-code/ElegooSlicer-AI"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/aislicer-mcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/aislicer-mcp.exe",
+      "args": []
+    }
+  },
+  "tools": [
+    { "name": "aislicer_status", "description": "Checks whether ElegooSlicer AI is running and reachable." },
+    { "name": "model_import", "description": "Imports STL, 3MF, STEP and other model files." },
+    { "name": "settings_set", "description": "Changes print, filament and printer settings." },
+    { "name": "slice_start", "description": "Slices the current plate." },
+    { "name": "render_preview", "description": "Renders an image of the sliced preview." },
+    { "name": "export_gcode", "description": "Saves the sliced G-code to a file." },
+    { "name": "printer_upload", "description": "Uploads to a printer; starting the print asks you first." }
+  ],
+  "tools_generated": true,
+  "keywords": ["3d printing", "slicer", "elegoo", "elegooslicer", "gcode"],
+  "license": "AGPL-3.0-only",
+  "compatibility": {
+    "platforms": ["win32"]
+  }
+}

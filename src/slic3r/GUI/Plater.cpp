@@ -15156,6 +15156,21 @@ void Plater::export_gcode(bool prefer_removable)
     }
 }
 
+// AISlicer: export_gcode() with the path given instead of asked for (the MCP export.gcode tool).
+void Plater::export_gcode_to(const boost::filesystem::path& output_path)
+{
+    if (p->model.objects.empty() || output_path.empty() || p->process_completed_with_error == p->partplate_list.get_curr_plate_index())
+        return;
+    if (p->update_restart_background_process(false, false) & priv::UPDATE_BACKGROUND_PROCESS_INVALID)
+        return;
+    bool path_on_removable_media = wxGetApp().removable_drive_manager()->set_and_verify_last_save_path(output_path.string());
+    p->notification_manager->new_export_began(path_on_removable_media);
+    p->exporting_status = path_on_removable_media ? ExportingStatus::EXPORTING_TO_REMOVABLE : ExportingStatus::EXPORTING_TO_LOCAL;
+    p->last_output_path = output_path.string();
+    p->last_output_dir_path = output_path.parent_path().string();
+    p->export_gcode(output_path, path_on_removable_media);
+}
+
 void Plater::send_to_printer(bool isall)
 {
     p->on_action_send_to_printer(isall);
@@ -15215,7 +15230,16 @@ void Plater::export_gcode_3mf(bool export_all)
         }
     }
 
-    if (!output_path.empty()) {
+    if (!output_path.empty())
+        export_gcode_3mf_to(output_path, export_all); // AISlicer: the rest moved there
+}
+
+// AISlicer: the part of export_gcode_3mf() after its file dialog, also called by the MCP
+// export.sliced_3mf tool. Returns export_3mf()'s result (< 0: no file written).
+int Plater::export_gcode_3mf_to(const boost::filesystem::path& output_path, bool export_all)
+{
+    AppConfig& appconfig = *wxGetApp().app_config;
+    {
         //BBS do not set to removable media path
         bool path_on_removable_media = false;
         p->notification_manager->new_export_began(path_on_removable_media);
@@ -15226,7 +15250,11 @@ void Plater::export_gcode_3mf(bool export_all)
         int plate_idx = get_partplate_list().get_curr_plate_index();
         if (export_all)
             plate_idx = PLATE_ALL_IDX;
-        export_3mf(output_path, SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::WithGcode | SaveStrategy::SkipModel, plate_idx); // BBS: silence
+        const int ret = export_3mf(output_path, SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::WithGcode | SaveStrategy::SkipModel, plate_idx); // BBS: silence
+        if (ret < 0) { // AISlicer: no file was written, don't report a successful export
+            p->exporting_status = ExportingStatus::NOT_EXPORTING;
+            return ret;
+        }
 
         RemovableDriveManager& removable_drive_manager = *wxGetApp().removable_drive_manager();
 
@@ -15237,6 +15265,7 @@ void Plater::export_gcode_3mf(bool export_all)
         // update last output dir
         appconfig.update_last_output_dir(output_path.parent_path().string(), false);
         p->notification_manager->push_exporting_finished_notification(output_path.string(), p->last_output_dir_path, on_removable);
+        return ret; // AISlicer
     }
 }
 
@@ -15394,7 +15423,7 @@ TriangleMesh Plater::combine_mesh_fff(const ModelObject& mo, int instance_id, st
 
 // BBS export with/without boolean, however, stil merge mesh
 #define EXPORT_WITH_BOOLEAN 0
-void Plater::export_stl(bool extended, bool selection_only, bool multi_stls, FileType file_type)
+void Plater::export_stl(bool extended, bool selection_only, bool multi_stls, FileType file_type, const wxString& path_given)
 {
     if (p->model.objects.empty()) { return; }
 
@@ -15410,8 +15439,9 @@ void Plater::export_stl(bool extended, bool selection_only, bool multi_stls, Fil
         break;
     }
 
-    wxString path;
-    if (multi_stls) {
+    wxString path = path_given; // AISlicer
+    if (!path.empty()) {
+    } else if (multi_stls) { // AISlicer
         wxDirDialog dlg(this, _L("Choose a directory"), from_u8(wxGetApp().app_config->get_last_dir()),
                         wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
         if (dlg.ShowModal() == wxID_OK) {
@@ -17996,7 +18026,6 @@ void Plater::validate_current_plate(bool& model_fits, bool& validate_error)
 }
 
 void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
-    int plate_index = evt.GetInt();
     PlateSettingsDialog dlg(this, _L("Plate Settings"), evt.GetString() == "only_layer_sequence");
     PartPlate* curr_plate = p->partplate_list.get_curr_plate();
     dlg.sync_bed_type(curr_plate->get_bed_type());
@@ -18023,10 +18052,30 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
 
     dlg.sync_spiral_mode(curr_plate->get_spiral_vase_mode(), !curr_plate->has_spiral_mode_config());
 
-    dlg.Bind(EVT_SET_BED_TYPE_CONFIRM, [this, plate_index, &dlg](wxCommandEvent& e) {
+    dlg.Bind(EVT_SET_BED_TYPE_CONFIRM, [this, &dlg](wxCommandEvent& e) {
+        // AISlicer: applied by apply_plate_settings(), which the MCP plates.set_settings tool calls too
+        apply_plate_settings(dlg.get_bed_type_choice(),
+                             dlg.get_first_layer_print_seq_choice() != 0 ? dlg.get_first_layer_print_seq() : std::vector<int>(),
+                             dlg.get_other_layers_print_seq_choice() != 0 ? dlg.get_other_layers_print_seq_infos() : std::vector<LayerPrintSequence>(),
+                             dlg.get_print_seq_choice(), dlg.get_spiral_mode_choice());
+        });
+    dlg.set_plate_name(from_u8(curr_plate->get_plate_name()));
+
+    dlg.ShowModal();
+    curr_plate->set_plate_name(dlg.get_plate_name().ToUTF8().data());
+}
+
+// AISlicer: what the Plate Settings dialog's OK applies to the current plate, moved out of its
+// handler. The choices are the dialog's: 0 = same as global, then print sequence 1 by layer, 2 by
+// object, and spiral mode 1 on, 2 off. Empty sequences are the dialog's "Auto".
+void Plater::apply_plate_settings(BedType bed_type, const std::vector<int>& first_layer_seq,
+                                  const std::vector<LayerPrintSequence>& other_layers_seq, int print_seq_choice, int spiral_choice)
+{
+    const int plate_index = p->partplate_list.get_curr_plate_index();
+    {
         PartPlate* curr_plate = p->partplate_list.get_curr_plate();
         BedType old_bed_type = curr_plate->get_bed_type();
-        auto bt_sel = dlg.get_bed_type_choice();
+        auto bt_sel = bed_type;
         if (old_bed_type != bt_sel) {
             curr_plate->set_bed_type(bt_sel);
             update_project_dirty_from_presets();
@@ -18034,23 +18083,16 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
         }
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format("select bed type %1% for plate %2% at plate side") % bt_sel % plate_index;
 
-        if (dlg.get_first_layer_print_seq_choice() != 0)
-            curr_plate->set_first_layer_print_sequence(dlg.get_first_layer_print_seq());
-        else
-            curr_plate->set_first_layer_print_sequence({});
+        curr_plate->set_first_layer_print_sequence(first_layer_seq);
+        curr_plate->set_other_layers_print_sequence(other_layers_seq);
 
-        if (dlg.get_other_layers_print_seq_choice() != 0)
-            curr_plate->set_other_layers_print_sequence(dlg.get_other_layers_print_seq_infos());
-        else
-            curr_plate->set_other_layers_print_sequence({});
-
-        int ps_sel = dlg.get_print_seq_choice();
+        int ps_sel = print_seq_choice;
         if (ps_sel != 0)
             curr_plate->set_print_seq(PrintSequence(ps_sel - 1));
         else
             curr_plate->set_print_seq(PrintSequence::ByDefault);
 
-        int spiral_sel = dlg.get_spiral_mode_choice();
+        int spiral_sel = spiral_choice;
         if (spiral_sel == 1) {
             curr_plate->set_spiral_vase_mode(true, false);
         }
@@ -18068,11 +18110,7 @@ void Plater::open_platesettings_dialog(wxCommandEvent& evt) {
         wxGetApp().plater()->config_change_notification(plate_config, std::string("print_sequence"));
         update();
         wxGetApp().obj_list()->update_selections();
-        });
-    dlg.set_plate_name(from_u8(curr_plate->get_plate_name()));
-
-    dlg.ShowModal();
-    curr_plate->set_plate_name(dlg.get_plate_name().ToUTF8().data());
+    }
 }
 
 void Plater::open_filament_map_setting_dialog(wxCommandEvent &evt)

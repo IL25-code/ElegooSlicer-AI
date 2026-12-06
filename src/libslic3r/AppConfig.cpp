@@ -319,6 +319,10 @@ void AppConfig::set_defaults()
     if (get("drc_bits").empty())
         set("drc_bits", DRC_BITS_DEFAULT_STR);
 
+    // AISlicer: 0 = no MCP HTTP port (Preferences reads it with stoi, so it must not be empty).
+    if (get("aislicer_mcp_http_port").empty())
+        set("aislicer_mcp_http_port", "0");
+
     if (get("show_gcode_window").empty())
         set_bool("show_gcode_window", true);
 

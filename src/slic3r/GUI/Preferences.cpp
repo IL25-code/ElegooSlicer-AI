@@ -1660,6 +1660,22 @@ void PreferencesDialog::create_items()
     //// GENERAL > Features
     g_sizer->Add(create_item_title(_L("Features")), 1, wxEXPAND);
 
+    // AISlicer: the same switch as starting with AISLICER_MCP=1.
+    // TRN "MCP" (Model Context Protocol) is a product name and must stay as it is.
+    auto item_aislicer_mcp = create_item_checkbox(_L("AI agent connection (MCP)"),
+        _L("With this option enabled, AI agents on this computer (for example Claude Code with the ElegooSlicer AI MCP server) "
+           "can connect to ElegooSlicer AI and operate it for you. Only your own user account can connect. "
+           "Starting a print always asks you first."),
+        "aislicer_mcp", _L("(Requires restart)"));
+    g_sizer->Add(item_aislicer_mcp);
+    // AISlicer: also serve MCP over HTTP on this loopback port, for apps that only take a URL.
+    auto item_aislicer_mcp_http = create_item_spinctrl(_L("MCP HTTP port"), _L("(Requires restart)"), "",
+        _L("0 = off. With a port number (for example 8765) and the AI agent connection on, ElegooSlicer AI also serves MCP at "
+           "http://127.0.0.1:<port>/mcp for apps on this computer that take a URL. They must send the access token from "
+           "aislicer\mcp_token in the ElegooSlicer AI data folder as \"Authorization: Bearer <token>\"."),
+        "aislicer_mcp_http_port", 0, 65535);
+    g_sizer->Add(item_aislicer_mcp_http);
+
 #if 0
     auto item_multi_machine    = create_item_checkbox(_L("Multi device management"), _L("With this option enabled, you can send a task to multiple devices at the same time and manage multiple devices."), "enable_multi_machine", _L("(Requires restart)"));
     g_sizer->Add(item_multi_machine);

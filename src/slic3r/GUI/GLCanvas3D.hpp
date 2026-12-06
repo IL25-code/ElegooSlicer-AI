@@ -915,6 +915,12 @@ public:
     bool is_dragging() const { return m_gizmos.is_dragging() || m_moving; }
 
     void render(bool only_init = false);
+    // AISlicer: the scene without overlays, drawn with the plater camera into an offscreen w x h
+    // framebuffer; RGBA rows bottom-up. Defined in src/aislicer/render/CanvasCapture.cpp.
+    bool render_offscreen(unsigned int w, unsigned int h, std::vector<unsigned char>& rgba);
+private:
+    void render_scene_for_capture(const Camera& camera, const Size& cnv_size); // AISlicer: CanvasCapture.cpp
+public:
     bool is_rendering_enabled()
     {
         return m_enable_render;

@@ -2,6 +2,8 @@
 #include "OrcaCloudServiceAgent.hpp"
 #include "libslic3r/Technologies.hpp"
 #include "GUI_App.hpp"
+#include "aislicer/Service.hpp" // AISlicer
+#include "aislicer/PrinterLogic.hpp" // AISlicer
 #include "GUI_Init.hpp"
 #include "GUI_ObjectList.hpp"
 #include "slic3r/GUI/UserManager.hpp"
@@ -2527,6 +2529,7 @@ void GUI_App::init_app_config()
 #else
     set_log_path_and_level(log_filename, 3);
 #endif
+    AISlicer::install_log_scrubber(); // AISlicer: before presets load and log their credentials
 
     BOOST_LOG_TRIVIAL(info) << boost::format("gui mode, Current OrcaSlicer Version %1% build %2%") % ELEGOOSLICER_VERSION % GIT_COMMIT_HASH;
 
@@ -2643,6 +2646,7 @@ bool GUI_App::OnInit()
 
 int GUI_App::OnExit()
 {
+    AISlicer::stop(); // AISlicer: before anything it drives is torn down
     stop_http_server();
     stop_sync_user_preset();
 
@@ -3291,6 +3295,7 @@ bool GUI_App::on_init_inner()
             this->mainframe->register_win32_callbacks();
 #endif
             this->post_init();
+            AISlicer::start(app_config->get_bool("aislicer_mcp"), std::atoi(app_config->get("aislicer_mcp_http_port").c_str())); // AISlicer: once the main window and startup files are settled
 
             update_publish_status();
             m_post_initialized = true;

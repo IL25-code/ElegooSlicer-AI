@@ -1256,7 +1256,8 @@ std::string string_printf(const char *format, ...)
 
 std::string header_slic3r_generated()
 {
-	return std::string(SLIC3R_APP_NAME " " ELEGOOSLICER_VERSION);
+	// AISlicer: the official header, so Elegoo printers and ElegooSlicer recognise the G-code.
+	return std::string("ElegooSlicer " ELEGOOSLICER_VERSION);
 }
 
 std::string header_gcodeviewer_generated()

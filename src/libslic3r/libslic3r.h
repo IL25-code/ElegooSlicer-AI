@@ -2,9 +2,9 @@
 #define _libslic3r_h_
 
 #include "libslic3r_version.h"
-#define SLIC3R_APP_FULL_NAME "ElegooSlicer"
-#define GCODEVIEWER_APP_NAME "ElegooSlicer G-code Viewer"
-#define GCODEVIEWER_APP_KEY  "ElegooSlicerGcodeViewer"
+#define SLIC3R_APP_FULL_NAME "ElegooSlicer AI" // AISlicer
+#define GCODEVIEWER_APP_NAME "ElegooSlicer AI G-code Viewer" // AISlicer
+#define GCODEVIEWER_APP_KEY  "ElegooSlicerAIGcodeViewer" // AISlicer
 #define GCODEVIEWER_BUILD_ID std::string("ElegooSlicer G-code Viewer-") + std::string(ELEGOOSLICER_VERSION) + std::string("-RC")
 
 // this needs to be included early for MSVC (listing it in Build.PL is not enough)

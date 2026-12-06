@@ -97,7 +97,7 @@ json slice_result(GUI::Plater& p, int index)
     // Layers as the preview counts them; only known once the preview has loaded this plate.
     GUI::GCodeViewer& viewer = p.get_preview_canvas3D()->get_gcode_viewer();
     if (index == p.get_partplate_list().get_curr_plate_index() && viewer.has_data())
-        out["layers"] = viewer.get_layers_count();
+        out["layers"] = viewer.get_layers_zs().size();
     out["sliced"] = true;
     return out;
 }

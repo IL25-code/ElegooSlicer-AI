@@ -373,7 +373,7 @@ ToolDef set_filament_tool()
                 ModelObject*     o    = nullptr;
                 if (args.contains("volume_id")) {
                     const VolumeRef v = find_volume(p.model(), args["volume_id"]);
-                    if (!v.volume->is_model_part() && !v.volume->is_region_modifier())
+                    if (!v.volume->is_model_part() && !v.volume->is_modifier())
                         throw ToolError("INVALID_ARGUMENT", "Only solid parts and modifiers have a filament");
                     if (v.object->volumes.size() < 2)
                         throw ToolError("INVALID_ARGUMENT", "A single-part object has no part entry; set the object's filament");

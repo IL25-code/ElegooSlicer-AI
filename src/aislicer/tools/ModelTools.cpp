@@ -13,7 +13,7 @@
 #include "../Registry.hpp"
 
 #include <libslic3r/BoundingBox.hpp>
-#include <libslic3r/Format/ProjectStrategy.hpp>
+#include <libslic3r/Format/bbs_3mf.hpp> // LoadStrategy, SaveStrategy
 #include <libslic3r/Geometry.hpp>
 #include <libslic3r/Model.hpp>
 #include <libslic3r/Point.hpp>

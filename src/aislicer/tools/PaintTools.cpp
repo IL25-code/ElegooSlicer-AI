@@ -16,7 +16,7 @@
 #include <libslic3r/BoundingBox.hpp>
 #include <libslic3r/CutUtils.hpp>
 #include <libslic3r/Geometry.hpp>
-#include <libslic3r/LayOnFace.hpp>
+#include "../LayOnFace.hpp"
 #include <libslic3r/Model.hpp>
 #include <libslic3r/ObjectID.hpp>
 #include <libslic3r/Point.hpp>

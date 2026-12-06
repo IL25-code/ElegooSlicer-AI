@@ -64,6 +64,7 @@ namespace UndoRedo {
     struct Snapshot;
 }
 
+class BackgroundSlicingProcess; // AISlicer
 namespace GUI {
 class SyncAmsInfoDialog;
 class MainFrame;
@@ -730,6 +731,10 @@ public:
     void set_bed_position(Vec2d& pos);
     //BBS: is the background process slicing currently
     bool is_background_process_slicing() const;
+    // AISlicer: upstream OrcaSlicer's accessors, for the MCP tools.
+    BackgroundSlicingProcess& background_process();
+    int  add_plate(); // the toolbar's Add plate; the new index, or -1
+    void rename_plate(int plate_index, const std::string& name);
     //BBS: update slicing context
     void update_slicing_context_to_current_partplate();
     //BBS: show object info

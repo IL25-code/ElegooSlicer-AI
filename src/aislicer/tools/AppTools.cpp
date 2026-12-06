@@ -9,7 +9,7 @@
 
 #include <libslic3r/Utils.hpp>
 #include <libslic3r_version.h>
-#include <slic3r/GUI/BuildCommit.hpp>
+#include <libslic3r_version.h>
 #include <slic3r/GUI/GUI_App.hpp>
 #include <slic3r/GUI/Plater.hpp>
 #include <slic3r/GUI/OpenGLManager.hpp>
@@ -41,7 +41,7 @@ void register_app_tools(Registry& registry)
             [] {
                 const GUI::OpenGLManager::GLInfo& gl = GUI::OpenGLManager::get_gl_info();
                 json gl_json;
-                if (gl.is_detected())
+                if (!gl.get_version().empty()) // ElegooSlicer's GLInfo has no is_detected(); detected at startup
                     gl_json = {{"vendor", gl.get_vendor()},
                                {"renderer", gl.get_renderer()},
                                {"version", gl.get_version()},
@@ -50,7 +50,7 @@ void register_app_tools(Registry& registry)
                 const DialogCounts dialogs = dialog_counts();
                 return json{{"name", SLIC3R_APP_NAME},
                             {"version", SoftFever_VERSION},
-                            {"build", GUI::build_commit_label},
+                            {"build", GIT_COMMIT_HASH},
                             {"data_dir", data_dir()},
                             {"gl", gl_json},
                             {"mcp_protocol", PROTOCOL_VERSION},

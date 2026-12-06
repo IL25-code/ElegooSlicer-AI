@@ -26,6 +26,8 @@
 #include <slic3r/GUI/Tab.hpp>
 #include <slic3r/GUI/format.hpp>
 
+#include <boost/format.hpp>
+
 #include <wx/event.h>
 #include <wx/string.h>
 #include <wx/window.h>
@@ -41,6 +43,74 @@
 namespace Slic3r::AISlicer {
 
 namespace {
+
+enum class PresetNameStatus { Valid, Warning, Invalid };
+
+// The rules of ElegooSlicer's SavePresetDialog::Item::update(), which checks the name inline, plus
+// upstream Orca's control character check: the name comes from an agent.
+PresetNameStatus check_preset_name(const PresetCollection& presets, const std::string& name, wxString& info)
+{
+    info.clear();
+    const char* unusable_symbols = "<>[]:/\|?*\"";
+    if (name.find_first_of(unusable_symbols) != std::string::npos) {
+        info = _L("Name is invalid;") + "
+" + _L("illegal characters:") + " " + unusable_symbols;
+        return PresetNameStatus::Invalid;
+    }
+    if (std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; })) {
+        info = "Name is invalid; control characters are not allowed.";
+        return PresetNameStatus::Invalid;
+    }
+    if (name.find(PresetCollection::get_suffix_modified()) != std::string::npos) {
+        info = _L("Name is invalid;") + "
+" + _L("illegal suffix:") + "
+	" + GUI::from_u8(PresetCollection::get_suffix_modified());
+        return PresetNameStatus::Invalid;
+    }
+    if (name == "Default Setting" || name == PresetBundle::ORCA_DEFAULT_FILAMENT_PLACEHOLDER || name == "Default Printer") {
+        info = _L("Name is unavailable.");
+        return PresetNameStatus::Invalid;
+    }
+    const Preset* existing = presets.find_preset(name, false);
+    if (existing && !existing->can_overwrite()) {
+        info = _L("Overwriting a system profile is not allowed.");
+        return PresetNameStatus::Invalid;
+    }
+    if (name.empty()) {
+        info = _L("The name is not allowed to be empty.");
+        return PresetNameStatus::Invalid;
+    }
+    if (name.front() == ' ' || name.back() == ' ') {
+        info = name.front() == ' ' ? _L("The name is not allowed to start with space character.") :
+                                     _L("The name is not allowed to end with space character.");
+        return PresetNameStatus::Invalid;
+    }
+    if (presets.get_preset_name_by_alias(name) != name) {
+        info = _L("The name cannot be the same as a preset alias name.");
+        return PresetNameStatus::Invalid;
+    }
+    if (existing && name != presets.get_selected_preset_name()) {
+        info = GUI::from_u8((boost::format(_u8L("Preset \"%1%\" already exists.")) % name).str());
+        return PresetNameStatus::Warning;
+    }
+    return PresetNameStatus::Valid;
+}
+
+// The user presets bound to this printer only (compatible_printers names it alone): upstream Orca's
+// PresetCollection::get_user_presets_for_printer without its keep-the-parents pass, which ElegooSlicer lacks.
+std::vector<const Preset*> user_presets_for_printer(const PresetCollection& presets, const std::string& printer_name)
+{
+    std::vector<const Preset*> out;
+    for (const Preset& preset : presets) {
+        if (!preset.is_user())
+            continue;
+        const auto* compatible = preset.config.option<ConfigOptionStrings>("compatible_printers");
+        if (compatible != nullptr && !compatible->values.empty() &&
+            std::all_of(compatible->values.begin(), compatible->values.end(), [&](const std::string& n) { return n == printer_name; }))
+            out.push_back(&preset);
+    }
+    return out;
+}
 
 const json TYPE_ENUM = json::array({"print", "filament", "printer"});
 
@@ -369,10 +439,10 @@ json save(const json& args, CallContext& ctx)
     const std::string name = args.value("name", edited.name);
     wxString          info;
     // The Save Preset dialog's name check.
-    const GUI::PresetNameStatus status = GUI::check_preset_name(coll, name, info);
-    if (status == GUI::PresetNameStatus::Invalid)
+    const PresetNameStatus status = check_preset_name(coll, name, info);
+    if (status == PresetNameStatus::Invalid)
         throw ToolError("INVALID_ARGUMENT", GUI::into_u8(info), {{"name", name}});
-    if (status == GUI::PresetNameStatus::Warning && name != edited.name && !args.value("overwrite", false))
+    if (status == PresetNameStatus::Warning && name != edited.name && !args.value("overwrite", false))
         throw ToolError("CONFLICT", "A preset named \"" + name + "\" exists; pass overwrite: true to replace it", {{"name", name}});
     AutomationScope scope(ctx);
     if (!preset_tab(type).save_preset(name, args.value("detach", false)))
@@ -428,9 +498,9 @@ json remove(const json& args, CallContext& ctx)
     if (type == PresetType::Printer) {
         // The GUI deletes these along with the printer; an agent deletes them one by one instead.
         json attached = json::array();
-        for (const Preset* other : bundle().filaments.get_user_presets_for_printer(name))
+        for (const Preset* other : user_presets_for_printer(bundle().filaments, name))
             attached.push_back(other->name);
-        for (const Preset* other : bundle().prints.get_user_presets_for_printer(name))
+        for (const Preset* other : user_presets_for_printer(bundle().prints, name))
             attached.push_back(other->name);
         if (!attached.empty() || !bundle().physical_printers.get_printers_with_preset(name).empty())
             throw ToolError("PRECONDITION_FAILED", "Presets or physical printers are attached to this printer preset", {{"presets", attached}});

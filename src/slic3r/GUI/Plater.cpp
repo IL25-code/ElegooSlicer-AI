@@ -10314,6 +10314,31 @@ void Plater::priv::on_action_add_plate(SimpleEvent&)
     }
 }
 
+// AISlicer: upstream OrcaSlicer's accessors, for the MCP tools.
+BackgroundSlicingProcess& Plater::background_process() { return p->background_process; }
+
+// AISlicer: on_action_add_plate() as a call.
+int Plater::add_plate()
+{
+    if (!can_add_plate())
+        return -1;
+    take_snapshot("add partplate");
+    p->partplate_list.create_plate();
+    const int new_plate = p->partplate_list.get_plate_count() - 1;
+    p->partplate_list.select_plate(new_plate);
+    update();
+    get_camera().requires_zoom_to_plate = REQUIRES_ZOOM_TO_ALL_PLATE;
+    return new_plate;
+}
+
+// AISlicer: a plate rename, as the object list's name edit makes it.
+void Plater::rename_plate(int plate_index, const std::string& name)
+{
+    PartPlate* plate = p->partplate_list.get_plate(plate_index);
+    if (plate != nullptr && plate->get_plate_name() != name)
+        plate->set_plate_name(name);
+}
+
 //BBS: remove plate from toolbar
 void Plater::priv::on_action_del_plate(SimpleEvent&)
 {

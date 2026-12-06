@@ -318,7 +318,7 @@ ToolDef paint_tool()
 // Layer indexes (0-based, inclusive) for the `layers` argument.
 std::array<unsigned, 2> layer_range(const GUI::GCodeViewer& viewer, const json& args)
 {
-    const unsigned count = unsigned(viewer.get_layers_count());
+    const unsigned count = unsigned(viewer.get_layers_zs().size());
     if (!args.contains("layers"))
         return {0, count - 1};
     const json& l = args["layers"];
@@ -369,7 +369,7 @@ ToolDef preview_tool()
         return render_with(true, ctx, [&](GUI::Plater& p) {
             GUI::GLCanvas3D& canvas = *p.get_preview_canvas3D();
             GUI::GCodeViewer& viewer = canvas.get_gcode_viewer();
-            if (!viewer.has_data() || viewer.get_layers_count() == 0)
+            if (!viewer.has_data() || viewer.get_layers_zs().size() == 0)
                 throw ToolError("PRECONDITION_FAILED", "The preview has no toolpaths; slice the plate first");
             const std::array<unsigned, 2> range     = layer_range(viewer, args);
             const std::array<size_t, 2>   old_range = viewer.get_layers_z_range();

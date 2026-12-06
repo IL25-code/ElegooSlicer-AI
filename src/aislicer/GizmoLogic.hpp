@@ -8,7 +8,7 @@
 
 #include "Registry.hpp"
 
-#include <libslic3r/LayOnFace.hpp>
+#include "LayOnFace.hpp"
 #include <libslic3r/Point.hpp>
 #include <libslic3r/TriangleMesh.hpp>
 #include <libslic3r/TriangleSelector.hpp>

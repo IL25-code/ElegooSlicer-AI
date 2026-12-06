@@ -51,7 +51,7 @@ enum class PresetNameStatus { Valid, Warning, Invalid };
 PresetNameStatus check_preset_name(const PresetCollection& presets, const std::string& name, wxString& info)
 {
     info.clear();
-    const char* unusable_symbols = "<>[]:/\|?*\"";
+    const char* unusable_symbols = "<>[]:/\\|?*\"";
     if (name.find_first_of(unusable_symbols) != std::string::npos) {
         info = _L("Name is invalid;") + "
 " + _L("illegal characters:") + " " + unusable_symbols;

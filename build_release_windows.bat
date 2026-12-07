@@ -355,8 +355,8 @@ echo [INFO] Version detected: !ELEGOOSLICER_VERSION!
 echo.
 
 set INSTALL_PATH=./%build_dir%/ElegooSlicer
-set INSTALL_NAME=ElegooSlicer_Windows_Installer_V!ELEGOOSLICER_VERSION!.exe
-set OUTFILE=./%build_dir%/ElegooSlicer_Windows_Installer_V!ELEGOOSLICER_VERSION!.exe
+set INSTALL_NAME=ElegooSlicer_AI_Windows_Installer_V!ELEGOOSLICER_VERSION!.exe
+set OUTFILE=./%build_dir%/ElegooSlicer_AI_Windows_Installer_V!ELEGOOSLICER_VERSION!.exe
 
 echo [INFO] Installer will be created at: %OUTFILE%
 echo.

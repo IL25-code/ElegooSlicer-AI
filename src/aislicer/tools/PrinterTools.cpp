@@ -165,7 +165,8 @@ ToolDef list_tool()
                     "the selected printer preset slices for that model, selected marks the one ElegooSlicer's send dialog "
                     "would pick. printers: other printer presets with a connection (OctoPrint, Moonraker, ...) set up in the "
                     "printer's Connection dialog, by name; uploads go to the selected one only. URLs come without credentials "
-                    "or query values; keys, passwords, access codes and serial numbers are never returned.";
+                    "or query values; keys, passwords and access codes are never returned. An Elegoo printer's id can "
+                    "contain its serial number (for example cloud_<serial>).";
     t.run = [](const json&, CallContext& ctx) {
         std::string model, recent_id;
         ToolResult  r;
@@ -345,8 +346,9 @@ ToolDef upload_tool()
                     "follow it with printer.upload_status. Give printer_id for an Elegoo printer (printer.list "
                     "elegoo_printers; its model must match the selected printer preset), or name for another printer "
                     "connection (the selected printer preset only). start: true starts the print after the upload, only "
-                    "if the person at the screen agrees in a dialog: a refusal, or no answer before the timeout, returns "
-                    "CONFIRMATION_DECLINED and the file is uploaded without starting. Elegoo printers only: timelapse, "
+                    "if the person at the screen agrees in a dialog. The dialog closes after at most 120 s (sooner with a "
+                    "shorter timeout_ms) and no answer counts as No: a refusal or no answer returns CONFIRMATION_DECLINED "
+                    "and the file is uploaded without starting. Elegoo printers only: timelapse, "
                     "bed_leveling, auto_refill and bed_type (textured or smooth) default to the last choices in "
                     "ElegooSlicer's send dialog; with a material unit connected, start: true needs slot_map, one "
                     "{filament: 1-based filament number, slot: label from printer.slots} for every filament the plate "

@@ -2,7 +2,8 @@
 
 ElegooSlicer AI has an MCP server built in. An AI app connects to it through the small adapter
 `aislicer-mcp.exe`, which the installer puts next to the slicer, in
-`C:\Program Files\ElegooSlicerAI\` (installing: [install.md](install.md)).
+`C:\Program Files\ElegooSlicerAI\` (installing: [install.md](install.md); the whole path from install to
+printing: [README.md](README.md)).
 
 **First, in ElegooSlicer AI:** Preferences → General → Features → turn on **AI agent connection
 (MCP)**, then restart the slicer. Only your own Windows user account can connect.
@@ -11,6 +12,7 @@ ElegooSlicer AI has an MCP server built in. An AI app connects to it through the
 |---|---|---|
 | Claude Desktop | Desktop extension (`.mcpb`), one double-click | [Claude Desktop](#claude-desktop) |
 | Claude Code | Command | [Claude Code](#claude-code) |
+| Codex, Antigravity, Gemini CLI, Cursor, VS Code | The installer's Connect AI apps page, or `aislicer-mcp.exe --register <app>` | [install.md](install.md#connect-ai-apps-installer-page) |
 | Claude Code, Cursor, any app that takes a URL | Local URL with a token | [By URL](#by-url) |
 
 ---
@@ -51,9 +53,13 @@ say why.
 
 ## Claude Code
 
+The installer's Connect AI apps page does this for you. By hand:
+
 ```powershell
-claude mcp add elegooslicer -- "C:\Program Files\ElegooSlicerAI\aislicer-mcp.exe"
+claude mcp add --scope user elegooslicer -- "C:\Program Files\ElegooSlicerAI\aislicer-mcp.exe"
 ```
+
+`--scope user` makes it available in every folder; without it, only in the current one.
 
 ## By URL
 

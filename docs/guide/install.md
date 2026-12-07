@@ -1,7 +1,8 @@
 # Install ElegooSlicer AI on Windows
 
 ElegooSlicer AI installs **next to** the official ElegooSlicer and does not change it: it has its own
-program folder, Start menu entry, uninstall entry and settings.
+program folder, Start menu entry, uninstall entry and settings. The user guide, from install to
+printing with an AI app, is [README.md](README.md).
 
 | | ElegooSlicer AI | Official ElegooSlicer |
 |---|---|---|

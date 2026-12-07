@@ -4,6 +4,8 @@
 // the body lives here to keep the upstream diff to one declaration. ElegooSlicer's render() has no
 // separate _render_scene(), so the scene part of render() is repeated below (without picking,
 // overlays, SSAO and FXAA): keep it in step with GLCanvas3D::render().
+// Synced with GLCanvas3D::render() body hash: f17c305e4569 (ElegooSlicer 1.5.3.5; scripts/check_upstream_hooks.py
+// fails when render() changes, docs/plan/upstream-merge.md says what to compare).
 #include <cstddef>
 #include <slic3r/GUI/GLCanvas3D.hpp>
 

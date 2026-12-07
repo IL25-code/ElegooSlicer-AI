@@ -45,6 +45,17 @@ It then shows up as a connector in the chat box's tools menu. Turn on MCP in AIS
 The defaults below find the pipe and the token of the same Windows user, so no `env` block is
 needed; the adapter refuses a pipe served by a process of another user.
 
+## Add it to AI apps
+
+```bash
+aislicer-mcp --detect                 # AI apps found for this user, with their config file
+aislicer-mcp --register codex         # adds this program as MCP server "elegooslicer"
+aislicer-mcp --unregister codex       # removes that entry again
+```
+
+Apps: `claude-code`, `codex`, `antigravity`, `gemini`, `cursor`, `vscode`, `claude-desktop` (opens the
+`.mcpb` next to the program). The Windows installer uses these; see `docs/guide/install.md`.
+
 ## HTTP mode
 
 ```bash

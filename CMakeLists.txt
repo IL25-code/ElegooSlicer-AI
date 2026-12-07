@@ -1001,6 +1001,7 @@ endif ()
 set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\ElegooSlicer.ico")
 set (CPACK_NSIS_MUI_ICON "${CPACK_PACKAGE_ICON}")
 set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
+# AISlicer: own exe name elegoo-ai-slicer in the CPack settings (the release installer is package.nsi)
 set (CPACK_NSIS_INSTALLED_ICON_NAME  "$INSTDIR\\\\elegoo-ai-slicer.exe")
 set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
     CreateShortCut \\\"$DESKTOP\\\\ElegooSlicer.lnk\\\" \\\"$INSTDIR\\\\elegoo-ai-slicer.exe\\\"

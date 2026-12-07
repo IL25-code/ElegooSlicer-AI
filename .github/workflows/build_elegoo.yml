@@ -175,6 +175,7 @@ jobs:
       #     CI_VSIGN_OPR: ${{ secrets.CI_VSIGN_OPR }}
       #   run: |
       #     curl -L "https://github.com/anjis-elegoo/ssigncode/releases/download/v1.0.0/ssigncode.exe" -o "./ssigncode.exe"
+      #     # AISlicer: own exe name elegoo-ai-slicer.exe
       #     ./ssigncode.exe vsign -u ${{env.CI_VSIGN_OPR}} -s https://vsign.trustasia.com:443 --desc --desc_url --in .\ElegooSlicer\elegoo-ai-slicer.exe --out .\elegoo-ai-slicer.exe  --cert_from CSign -l zh --key_pin ${{env.CI_VSIGN_KEY_PIN}}, --cert_hash ${{env.CI_VSIGN_CERT}} --hash sha2 --nots
       #     copy /Y .\elegoo-ai-slicer.exe .\ElegooSlicer\elegoo-ai-slicer.exe
       #     ./ssigncode.exe vsign -u ${{env.CI_VSIGN_OPR}} -s https://vsign.trustasia.com:443 --desc --desc_url --in .\ElegooSlicer\ElegooSlicer.dll --out .\ElegooSlicer.dll --cert_from CSign -l zh --key_pin ${{env.CI_VSIGN_KEY_PIN}}, --cert_hash ${{env.CI_VSIGN_CERT}} --hash sha2 --nots

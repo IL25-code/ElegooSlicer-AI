@@ -11,6 +11,11 @@
 #include <string>
 #include <vector>
 
+#include "../../src/dev-utils/CrashReporter.h"
+
+// MainFrame (pulled in by the tools) calls this; the real one lives in the app DLL with sentry.
+void CrashReporter::close() {}
+
 using namespace Slic3r::AISlicer;
 using json = nlohmann::json;
 

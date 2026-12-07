@@ -8,7 +8,7 @@ RequestExecutionLevel admin
 !define PRODUCT_NAME "ElegooSlicer AI" ; AISlicer: own product, uninstall key and folder, next to ElegooSlicer
 !define PRODUCT_PUBLISHER "Shenzhen Elegoo Technology Co.,Ltd"
 ;!define PRODUCT_WEB_SITE "https://www.elegoo.com"
-!define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\elegoo-slicer-ai.exe"
+!define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\elegoo-ai-slicer.exe"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_UNINST_ROOT_KEY "HKLM"
 !define PRODUCT_STARTMENU_REGVAL "NSIS:StartMenuDir"
@@ -68,7 +68,7 @@ LangString MUI_STARTMENUPAGE_TEXT ${LANG_CHINESE_SIMPLIFIED} "不创建快捷方式"
 ; 安装过程页面
 !insertmacro MUI_PAGE_INSTFILES
 ; 安装完成页面
-!define MUI_FINISHPAGE_RUN "$INSTDIR\elegoo-slicer-ai.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\elegoo-ai-slicer.exe"
 ; !define MUI_FINISHPAGE_RUN
 ; !define MUI_FINISHPAGE_RUN_FUNCTION "RunMainApp"
 !insertmacro MUI_PAGE_FINISH
@@ -111,8 +111,8 @@ Section "MainSection" SEC01
   ; 创建开始菜单快捷方式
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
   CreateDirectory "$SMPROGRAMS\$ICONS_GROUP"
-  CreateShortCut "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-slicer-ai.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
-  CreateShortCut "$DESKTOP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-slicer-ai.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
+  CreateShortCut "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-ai-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
+  CreateShortCut "$DESKTOP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-ai-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
   !insertmacro MUI_STARTMENU_WRITE_END
 SectionEnd
 
@@ -126,10 +126,10 @@ SectionEnd
 
 Section -Post
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKLM "${PRODUCT_DIR_REGKEY}" "" "$INSTDIR\elegoo-slicer-ai.exe"
+  WriteRegStr HKLM "${PRODUCT_DIR_REGKEY}" "" "$INSTDIR\elegoo-ai-slicer.exe"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayName" "$(^Name)"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
-  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\elegoo-slicer-ai.exe"
+  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\elegoo-ai-slicer.exe"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
   ;WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "URLInfoAbout" "${PRODUCT_WEB_SITE}"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
@@ -186,7 +186,7 @@ Function .onInit
   ReadRegStr $UNINSTALL_PROG_32 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY_32}" "UninstallString"
   ReadRegStr $OLD_VER_32 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY_32}" "DisplayVersion"    
 
-  nsProcess::_FindProcess "elegoo-slicer-ai.exe"
+  nsProcess::_FindProcess "elegoo-ai-slicer.exe"
   Pop $R0 
   ${If} $R0 == 0
     ;在安装和卸载的初始化中LangString还未根据语言类型加载，动态判断处理
@@ -217,7 +217,7 @@ Function .onInit
     Abort
 	
   kill_and_continue:
-    nsProcess::_KillProcess "elegoo-slicer-ai.exe"
+    nsProcess::_KillProcess "elegoo-ai-slicer.exe"
     Pop $R0
 	Sleep 1000 
 	goto uninstall_old_version 
@@ -237,7 +237,7 @@ FunctionEnd
 
 Function RunMainApp
  ; 使用 System::Call 以普通权限运行程序
-  System::Call 'shell32::ShellExecute(i 0, t"open", t"explorer.exe", t" /e,elegoo-slicer-ai.exe", t"$INSTDIR\\", i 0)'
+  System::Call 'shell32::ShellExecute(i 0, t"open", t"explorer.exe", t" /e,elegoo-ai-slicer.exe", t"$INSTDIR\\", i 0)'
 FunctionEnd
 
 /******************************
@@ -276,7 +276,7 @@ Function un.onInit
   ${EndIf}
   ;!insertmacro MUI_UNGETLANGUAGE
   ;在un.onInit 中只能调用un函数，在onInit中无法调用un，所以检测正在进行的检测 各自实现
-  nsProcess::_FindProcess "elegoo-slicer-ai.exe"
+  nsProcess::_FindProcess "elegoo-ai-slicer.exe"
   Pop $R0
   ${If} $R0 = 0
   	${If} $LANGUAGE == ${LANG_ENGLISH}
@@ -291,7 +291,7 @@ Function un.onInit
     Abort 
 
   kill_and_continue:
-    nsProcess::_KillProcess "elegoo-slicer-ai.exe"
+    nsProcess::_KillProcess "elegoo-ai-slicer.exe"
     Pop $R0
     Sleep 1000 
 

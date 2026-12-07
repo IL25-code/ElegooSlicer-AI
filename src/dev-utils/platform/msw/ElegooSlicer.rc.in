@@ -13,7 +13,7 @@ PRODUCTVERSION @ELEGOO_VERSION_MAJOR@,@ELEGOO_VERSION_MINOR@,@ELEGOO_VERSION_PAT
    VALUE "ProductVersion", "@ELEGOOSLICER_VERSION@"
    VALUE "InternalName", "@SLIC3R_APP_NAME@"
    VALUE "LegalCopyright", "Copyright (C) 2025 ELEGOO All Rights Reserved."
-   VALUE "OriginalFilename", "elegoo-slicer-ai.exe"
+   VALUE "OriginalFilename", "elegoo-ai-slicer.exe"
   }
  }
  BLOCK "VarFileInfo"

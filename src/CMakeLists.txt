@@ -232,7 +232,7 @@ if (WIN32)
     endif()
     target_compile_definitions(ElegooSlicer_app_gui PRIVATE -DSLIC3R_WRAPPER_NOCONSOLE)
     add_dependencies(ElegooSlicer_app_gui ElegooSlicer)
-    set_target_properties(ElegooSlicer_app_gui PROPERTIES OUTPUT_NAME "elegoo-slicer-ai") # AISlicer: own exe name, so installers never find/kill the official elegoo-slicer.exe
+    set_target_properties(ElegooSlicer_app_gui PROPERTIES OUTPUT_NAME "elegoo-ai-slicer") # AISlicer: own exe name, so installers never find/kill the official elegoo-slicer.exe
     target_link_libraries(ElegooSlicer_app_gui PRIVATE boost_headeronly)
 endif ()
 

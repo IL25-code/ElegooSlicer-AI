@@ -1001,9 +1001,9 @@ endif ()
 set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\ElegooSlicer.ico")
 set (CPACK_NSIS_MUI_ICON "${CPACK_PACKAGE_ICON}")
 set (CPACK_NSIS_MUI_UNIICON "${CPACK_PACKAGE_ICON}")
-set (CPACK_NSIS_INSTALLED_ICON_NAME  "$INSTDIR\\\\elegoo-slicer.exe")
+set (CPACK_NSIS_INSTALLED_ICON_NAME  "$INSTDIR\\\\elegoo-ai-slicer.exe")
 set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-    CreateShortCut \\\"$DESKTOP\\\\ElegooSlicer.lnk\\\" \\\"$INSTDIR\\\\elegoo-slicer.exe\\\"
+    CreateShortCut \\\"$DESKTOP\\\\ElegooSlicer.lnk\\\" \\\"$INSTDIR\\\\elegoo-ai-slicer.exe\\\"
 ")
 set (CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
 set (CPACK_PACKAGE_CHECKSUM SHA256)
@@ -1011,8 +1011,8 @@ set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "ElegooSlicer")
 set (CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
 set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
 # set (CPACK_NSIS_MODIFY_PATH "ON")
-set(CPACK_PACKAGE_EXECUTABLES "elegoo-slicer" "ElegooSlicer")
-set(CPACK_CREATE_DESKTOP_LINKS "elegoo-slicer")
+set(CPACK_PACKAGE_EXECUTABLES "elegoo-ai-slicer" "ElegooSlicer AI")
+set(CPACK_CREATE_DESKTOP_LINKS "elegoo-ai-slicer")
 set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
 
 

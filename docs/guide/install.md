@@ -7,7 +7,7 @@ program folder, Start menu entry, uninstall entry and settings.
 |---|---|---|
 | Installer | `ElegooSlicer_AI_Windows_Installer_V<version>.exe` | `ElegooSlicer_Windows_Installer_V<version>.exe` |
 | Program folder | `C:\Program Files\ElegooSlicerAI\` | `C:\Program Files\ElegooSlicer\` |
-| Program | `elegoo-slicer-ai.exe` | `elegoo-slicer.exe` |
+| Program | `elegoo-ai-slicer.exe` | `elegoo-slicer.exe` |
 | Settings, presets, logs | `%APPDATA%\ElegooSlicerAI` | `%APPDATA%\ElegooSlicer` |
 | Shortcuts, Settings > Apps | "ElegooSlicer AI" | "ElegooSlicer" |
 

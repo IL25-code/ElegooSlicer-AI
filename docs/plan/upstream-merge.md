@@ -77,6 +77,12 @@ resolved to Elegoo's side), conflict markers, or a changed `GLCanvas3D::render()
 until it says `OK`. `--self-test` checks the script itself. After the merge commit, run it as
 `python scripts/check_upstream_hooks.py --upstream <tag> --ref HEAD^1`.
 
+A file reported as "changed but not in upstream-hooks.md" that we never touched is Elegoo's own change
+missing from what you merge: `git log --oneline <tag>..HEAD -- <file>` then shows only Elegoo commits.
+(The 2026-12-07 dry run with the `v1.5.3` branch reported `deps_src/admesh/stlinit.cpp`: the ADMesh fix
+is on Elegoo's `main` but not on that branch. Its two conflicts were Elegoo's history re-adding lines
+we had removed, so ours was right.) Merging a tag that is on Elegoo's `main` avoids this.
+
 If you changed another Elegoo file while resolving, add a row to upstream-hooks.md (full path) and an
 `AISlicer` comment in the file.
 

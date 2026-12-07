@@ -36,8 +36,8 @@ VIAddVersionKey "LegalCopyright" ""
 
 ; MUI 预定义常量
 !define MUI_ABORTWARNING
-!define MUI_ICON ".\resources\images\ElegooSlicer.ico"
-!define MUI_UNICON ".\resources\images\ElegooSlicer.ico"
+!define MUI_ICON ".\resources\images\ElegooSlicerAI.ico" ; AISlicer: own icon (also MUI_UNICON, shortcuts)
+!define MUI_UNICON ".\resources\images\ElegooSlicerAI.ico"
 
 ; 语言选择窗口常量设置
 !define MUI_LANGDLL_REGISTRY_ROOT "${PRODUCT_UNINST_ROOT_KEY}"
@@ -184,8 +184,8 @@ Section "MainSection" SEC01
   ; 创建开始菜单快捷方式
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
   CreateDirectory "$SMPROGRAMS\$ICONS_GROUP"
-  CreateShortCut "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-ai-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
-  CreateShortCut "$DESKTOP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-ai-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicer.ico" 0
+  CreateShortCut "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-ai-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicerAI.ico" 0
+  CreateShortCut "$DESKTOP\ElegooSlicer AI.lnk" "$INSTDIR\elegoo-ai-slicer.exe" "" "$INSTDIR\resources\images\ElegooSlicerAI.ico" 0
   !insertmacro MUI_STARTMENU_WRITE_END
 SectionEnd
 

@@ -14,6 +14,7 @@ More detail:
   uninstall.
 - [mcp-connector.md](mcp-connector.md): connecting Claude Desktop, Claude Code and apps that take a
   URL, by hand.
+- For developers: see [10. For developers](#10-for-developers).
 
 ## 1. Install
 
@@ -133,3 +134,10 @@ installer added to your AI apps, then the program. Remove the Claude Desktop ext
 Desktop under **Settings > Extensions**. Your settings in `%APPDATA%\ElegooSlicerAI` stay; delete
 that folder by hand to remove them. The official ElegooSlicer is not affected. Details:
 [install.md](install.md).
+
+## 10. For developers
+
+ElegooSlicer AI changes only a few of Elegoo's files; they are listed in
+[upstream-hooks.md](../plan/upstream-hooks.md). To bring in a new ElegooSlicer release, follow
+[upstream-merge.md](../plan/upstream-merge.md) and check the result with
+`python scripts/check_upstream_hooks.py`.

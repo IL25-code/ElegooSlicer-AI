@@ -215,7 +215,7 @@ void MsgDialog::apply_style(long style)
     logo->SetBitmap( create_scaled_bitmap(style & wxAPPLY        ? "completed" :
                                           style & wxICON_WARNING        ? "exclamation" : // ORCA "exclamation" used for dialogs "obj_warning" used for 16x16 areas
                                           style & wxICON_INFORMATION    ? "info"        :
-                                          style & wxICON_QUESTION       ? "question"    : "ElegooSlicer", this, 64, style & wxICON_ERROR));
+                                          style & wxICON_QUESTION       ? "question"    : "ElegooSlicerAI_192px", this, 64, style & wxICON_ERROR)); // AISlicer: owner's logo
 }
 
 void MsgDialog::finalize()
@@ -368,7 +368,7 @@ ErrorDialog::ErrorDialog(wxWindow *parent, const wxString &temp_msg, bool monosp
     add_msg_content(this, content_sizer, this->msg, monospaced_font);
 
 	// Use a small bitmap with monospaced font, as the error text will not be wrapped.
-	logo->SetBitmap(create_scaled_bitmap("ElegooSlicer_192px_grayscale.png", this, monospaced_font ? 48 : /*1*/84));
+	logo->SetBitmap(create_scaled_bitmap("ElegooSlicerAI_192px_grayscale.png", this, monospaced_font ? 48 : /*1*/84)); // AISlicer: owner's logo
 
     SetMaxSize(MSG_DLG_MAX_SIZE);
 

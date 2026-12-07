@@ -53,7 +53,7 @@ CopyrightsDialog::CopyrightsDialog()
 	this->SetBackgroundColour(*wxWHITE);
 
     // std::string icon_path = (boost::format("%1%/images/ElegooSlicerTitle.ico") % resources_dir()).str();
-    std::string icon_path = (boost::format("%1%/images/ElegooSlicerTitle.ico") % resources_dir()).str();
+    std::string icon_path = (boost::format("%1%/images/ElegooSlicerAI.ico") % resources_dir()).str(); // AISlicer: owner's logo
     SetIcon(wxIcon(encode_path(icon_path.c_str()), wxBITMAP_TYPE_ICO));
 
     wxStaticLine *staticline1 = new wxStaticLine( this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLI_HORIZONTAL );
@@ -235,7 +235,7 @@ AboutDialog::AboutDialog()
     main_sizer->Add(ver_sizer, 0, wxEXPAND | wxALL, 0);
 
     // logo
-    m_logo_bitmap = ScalableBitmap(this, "ElegooSlicer_about", 250);
+    m_logo_bitmap = ScalableBitmap(this, "ElegooSlicerAI_about", 250); // AISlicer: owner's logo (PNG)
     m_logo = new wxStaticBitmap(this, wxID_ANY, m_logo_bitmap.bmp(), wxDefaultPosition,wxDefaultSize, 0);
     m_logo->SetSizer(vesizer);
 
@@ -263,8 +263,8 @@ AboutDialog::AboutDialog()
         version->SetFont(version_font);
         version->SetForegroundColour(wxColour("#FFFFFD"));
         bs_version->SetForegroundColour(wxColour("#FFFFFD"));
-        version->SetBackgroundColour(wxColour(14,119,184));
-        bs_version->SetBackgroundColour(wxColour(14,119,184));
+        version->SetBackgroundColour(wxColour(4,11,39)); // AISlicer: background of ElegooSlicerAI_about.png
+        bs_version->SetBackgroundColour(wxColour(4,11,39));
 
 
         vesizer->Add(version, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(5));

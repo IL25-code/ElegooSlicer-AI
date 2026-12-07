@@ -21,6 +21,7 @@
 #include <string>
 #include <thread>
 
+using namespace Slic3r;
 using namespace Slic3r::AISlicer;
 
 namespace {
@@ -198,4 +199,143 @@ TEST_CASE("scrub_log_line masks what follows a printer credential key", "[AISlic
     CHECK(scrub_log_line("change key layer_height from 0.2 to 0.3") == "change key layer_height from 0.2 to 0.3");
     add_secret("Known-Secret-5521");
     CHECK(scrub_log_line("token Known-Secret-5521") == "token ***");
+}
+
+namespace {
+
+PrinterNetworkInfo elegoo_printer()
+{
+    PrinterNetworkInfo p;
+    p.printerId     = "id-1";
+    p.printerName   = "CC2 desk";
+    p.printerModel  = "Elegoo Centauri Carbon 2";
+    p.vendor        = "Elegoo";
+    p.networkType   = NETWORK_TYPE_WAN;
+    p.connectStatus = PRINTER_CONNECT_STATUS_CONNECTED;
+    p.printerStatus = PRINTER_STATUS_PRINTING;
+    p.password      = "hunter2-password";
+    p.token         = "secret-token-123";
+    p.accessCode    = "access-9876";
+    p.serialNumber  = "SN-0001";
+    p.systemCapabilities.supportsMultiFilament = true;
+    p.printTask.fileName      = "cube.gcode";
+    p.printTask.progress      = 42;
+    p.printTask.currentTime   = 600;
+    p.printTask.estimatedTime = 900;
+    return p;
+}
+
+PrinterMmsTray tray(const std::string& label, const std::string& mms, const std::string& id, TrayStatus status, const std::string& type)
+{
+    PrinterMmsTray t{};
+    t.trayName      = label;
+    t.mmsId         = mms;
+    t.trayId        = id;
+    t.status        = status;
+    t.filamentType  = type;
+    t.filamentName  = type.empty() ? "" : "Elegoo " + type;
+    t.filamentColor = type.empty() ? "" : "#FF0000";
+    return t;
+}
+
+PrinterMmsGroup mms_group()
+{
+    PrinterMmsGroup g{};
+    g.connected = true;
+    PrinterMms m{};
+    m.mmsId     = "0";
+    m.connected = true;
+    m.trayList  = {tray("A1", "0", "0", TRAY_STATUS_LOADED, "PLA"), tray("A2", "0", "1", TRAY_STATUS_DISCONNECTED, ""),
+                   tray("A3", "0", "2", TRAY_STATUS_PRELOADED, "PETG")};
+    g.mmsList   = {m};
+    return g;
+}
+
+} // namespace
+
+TEST_CASE("Elegoo printers map to tool JSON without credentials", "[AISlicer][PrinterLogic]")
+{
+    const PrinterNetworkInfo p = elegoo_printer();
+    const json               j = elegoo_printer_json(p);
+    CHECK(j["id"] == "id-1");
+    CHECK(j["network"] == "cloud");
+    CHECK(j["connected"] == true);
+    CHECK(j["state"] == "printing");
+    CHECK(j["capabilities"]["material_slots"] == true);
+    const std::string text = j.dump();
+    for (const char* secret : {"hunter2-password", "secret-token-123", "access-9876", "SN-0001"})
+        CHECK(text.find(secret) == std::string::npos);
+
+    PrinterNetworkInfo off = p;
+    off.connectStatus      = PRINTER_CONNECT_STATUS_DISCONNECTED;
+    CHECK(elegoo_printer_json(off)["state"] == "offline");
+    CHECK(printer_state_name(PRINTER_STATUS_PRINT_COMPLETED) == "completed");
+    CHECK(printer_state_name(12345) == "unknown");
+
+    add_elegoo_printer_secrets(p);
+    CHECK(scrub(std::string("token secret-token-123 code access-9876")) == "token *** code ***");
+}
+
+TEST_CASE("printer.status reads the job and the CC2 raw status", "[AISlicer][PrinterLogic]")
+{
+    PrinterNetworkInfo p = elegoo_printer();
+    p.exceptions.push_back({"x", "r", "E0012", 2, 1700000000});
+    const json raw = json::parse(R"({"extruder":{"temperature":210.5,"target":215},"heater_bed":{"temperature":60,"target":60},
+                                     "ztemperature_sensor":{"temperature":31},"print_status":{"current_layer":12,"total_layer":80}})");
+    const json s   = elegoo_status_json(p, raw);
+    CHECK(s["job"]["file"] == "cube.gcode");
+    CHECK(s["job"]["progress_pct"] == 42);
+    CHECK(s["job"]["remaining_s"] == 900);
+    CHECK(s["temperatures"]["nozzle"]["current"] == 210.5);
+    CHECK(s["temperatures"]["nozzle"]["target"] == 215);
+    CHECK(s["temperatures"]["bed"]["target"] == 60);
+    CHECK(s["temperatures"]["chamber"]["current"] == 31);
+    CHECK_FALSE(s["temperatures"]["chamber"].contains("target"));
+    CHECK(s["layer"]["current"] == 12);
+    CHECK(s["errors"][0]["code"] == "E0012");
+
+    // No raw status (LAN printers, or not connected): temperatures and layer are null, not zero.
+    PrinterNetworkInfo idle = elegoo_printer();
+    idle.printerStatus      = PRINTER_STATUS_IDLE;
+    idle.printTask          = PrinterPrintTask();
+    const json s2           = elegoo_status_json(idle, json());
+    CHECK(s2["state"] == "idle");
+    CHECK(s2["job"].is_null());
+    CHECK(s2["temperatures"].is_null());
+    CHECK(s2["layer"].is_null());
+    CHECK(elegoo_status_json(idle, json::parse(R"({"extruder":"bad","heater_bed":{"target":5}})"))["temperatures"].is_null());
+}
+
+TEST_CASE("printer.slots lists units and slots", "[AISlicer][PrinterLogic]")
+{
+    const json j = mms_slots_json(mms_group());
+    REQUIRE(j["units"].size() == 1);
+    const json& slots = j["units"][0]["slots"];
+    REQUIRE(slots.size() == 3);
+    CHECK(slots[0]["slot"] == "A1");
+    CHECK(slots[0]["ready"] == true);
+    CHECK(slots[0]["status"] == "loaded");
+    CHECK(slots[1]["status"] == "empty");
+    CHECK(slots[1]["ready"] == false);
+    CHECK(slots[2]["ready"] == true);
+    CHECK(mms_slots_json(PrinterMmsGroup{})["units"].empty());
+}
+
+TEST_CASE("build_slot_map maps every used filament to a ready slot", "[AISlicer][PrinterLogic]")
+{
+    const PrinterMmsGroup g = mms_group();
+    const auto m = build_slot_map(json::parse(R"([{"filament":1,"slot":"a1"},{"filament":3,"slot":"A3"}])"), {1, 3}, g);
+    REQUIRE(m.size() == 2);
+    CHECK(m[0].index == 0);
+    CHECK(m[0].mappedMmsFilament.trayId == "0");
+    CHECK(m[1].index == 2);
+    CHECK(m[1].mappedMmsFilament.trayId == "2");
+
+    CHECK(error_code([&] { build_slot_map(json::parse(R"([{"filament":1,"slot":"A1"}])"), {1, 3}, g); }) == "INVALID_ARGUMENT");
+    CHECK(error_code([&] { build_slot_map(json::parse(R"([{"filament":2,"slot":"A1"}])"), {1}, g); }) == "INVALID_ARGUMENT");
+    CHECK(error_code([&] { build_slot_map(json::parse(R"([{"filament":1,"slot":"A1"},{"filament":1,"slot":"A3"}])"), {1}, g); }) ==
+          "INVALID_ARGUMENT");
+    CHECK(error_code([&] { build_slot_map(json::parse(R"([{"filament":1,"slot":"Z9"}])"), {1}, g); }) == "INVALID_ARGUMENT");
+    CHECK(error_code([&] { build_slot_map(json::parse(R"([{"filament":1,"slot":"A2"}])"), {1}, g); }) == "PRECONDITION_FAILED");
+    CHECK(build_slot_map(json::array(), {}, g).empty());
 }

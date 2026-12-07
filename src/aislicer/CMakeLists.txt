@@ -7,8 +7,6 @@
 # so tests/aislicer links it without the GUI library. The GUI glue builds into libslic3r_gui.
 
 add_library(aislicer_core STATIC
-    Cc2Lan.cpp
-    Cc2Lan.hpp
     GizmoLogic.cpp
     LayOnFace.cpp
     LayOnFace.hpp

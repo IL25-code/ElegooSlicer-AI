@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copied from upstream OrcaSlicer (3838002, src/libslic3r/LayOnFace.hpp), which ElegooSlicer 1.5.3 lacks:
-// the Lay on face gizmo's planes as library code, for model.lay_flat and gizmo logic.
+// the Lay on face gizmo's planes as library code, for model.lay_flat (only the parts it uses).
 #pragma once
 
 #include <libslic3r/Point.hpp>
@@ -39,20 +39,5 @@ int find_largest_plane(const std::vector<LayOnFacePlane> &planes);
 // Index of the plane whose normal is closest to `direction` (object coordinates),
 // or -1 if `planes` is empty.
 int find_plane_by_normal(const std::vector<LayOnFacePlane> &planes, const Vec3d &direction);
-
-// Index of the plane whose face contains `point` (object coordinates) within `tolerance` mm, or -1
-// if there is none. `instance_matrix_no_offset` is the one the planes were computed with.
-int find_plane_at_point(const std::vector<LayOnFacePlane> &planes, const Transform3d &instance_matrix_no_offset,
-                        const Vec3d &point, double tolerance);
-
-// Rotates the instance so that `normal` (object coordinates) points down, the same rotation as
-// the gizmo applies, then drops the instance so its lowest point is at z = 0.
-void lay_on_face(ModelObject &object, size_t instance_idx, const Vec3d &normal);
-
-// The rotation that turns `normal` (object coordinates) to point down, given the instance's
-// rotation, scale and mirror. A face that already points straight up is turned over about X:
-// the axis setFromTwoVectors() picks there is arbitrary, and it lands the object at a random
-// angle in the plate plane.
-Transform3d lay_on_face_rotation(const Vec3d &normal, const Transform3d &instance_matrix_no_offset);
 
 } // namespace Slic3r

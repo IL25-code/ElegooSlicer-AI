@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copied from upstream OrcaSlicer (3838002, src/libslic3r/LayOnFace.cpp), which ElegooSlicer 1.5.3 lacks:
-// the Lay on face gizmo's planes as library code, for model.lay_flat and gizmo logic.
+// the Lay on face gizmo's planes as library code, for model.lay_flat (only the parts it uses).
 #include "LayOnFace.hpp"
 
 #include <libslic3r/Geometry.hpp>
@@ -183,65 +183,6 @@ int find_plane_by_normal(const std::vector<LayOnFacePlane> &planes, const Vec3d 
             best     = int(i);
         }
     return best;
-}
-
-int find_plane_at_point(const std::vector<LayOnFacePlane> &planes, const Transform3d &instance_matrix_no_offset,
-                        const Vec3d &point, double tolerance)
-{
-    const Vec3d instance_point = instance_matrix_no_offset * point;
-    for (size_t i = 0; i < planes.size(); ++i) {
-        const Pointf3s &outline = planes[i].outline;
-        if (outline.empty())
-            continue;
-        const Vec3d p = planes[i].to_plane_frame * instance_point;
-        // Facets with slightly different normals are merged into one face, so the outline is not exactly flat.
-        const double z = std::accumulate(outline.begin(), outline.end(), 0., [](double sum, const Vec3d &v) { return sum + v.z(); }) / double(outline.size());
-        if (std::abs(p.z() - z) > tolerance)
-            continue;
-        // The outline is convex: the point is inside when it is not on both sides of its edges.
-        bool left = false, right = false;
-        for (size_t j = 0; j < outline.size(); ++j) {
-            const Vec2d  a    = outline[j].head<2>();
-            const Vec2d  edge = outline[(j + 1) % outline.size()].head<2>() - a;
-            const double len  = edge.norm();
-            if (len < EPSILON)
-                continue;
-            const double side = cross2(edge, Vec2d(p.head<2>() - a)) / len;
-            left  |= side > tolerance;
-            right |= side < -tolerance;
-        }
-        if (!(left && right))
-            return int(i);
-    }
-    return -1;
-}
-
-Transform3d lay_on_face_rotation(const Vec3d &normal, const Transform3d &instance_matrix_no_offset)
-{
-    // Normal in instance coordinates: a normal transforms by the inverse transpose.
-    const Vec3d tnormal = (instance_matrix_no_offset.matrix().block(0, 0, 3, 3).inverse().transpose() * normal).normalized();
-    const Vec3d down    = -Vec3d::UnitZ();
-
-    // A face already pointing straight up needs a half turn, and every horizontal axis does
-    // that equally well. setFromTwoVectors() resolves the choice through an SVD whose null
-    // space is the whole XY plane, so the axis follows rounding noise and the object lands at
-    // an arbitrary angle in the plate plane. Turn it over about X instead, which keeps the
-    // footprint the object already had.
-    if (tnormal.dot(down) < -1. + 1e-9)
-        return Transform3d(Eigen::AngleAxisd(PI, Vec3d::UnitX()));
-
-    return Transform3d(Eigen::Quaterniond().setFromTwoVectors(tnormal, down));
-}
-
-void lay_on_face(ModelObject &object, size_t instance_idx, const Vec3d &normal)
-{
-    ModelInstance                  &instance = *object.instances[instance_idx];
-    const Geometry::Transformation &trafo    = instance.get_transformation();
-    // Same rotation as Selection::flattening_rotate(), which the gizmo uses.
-    const Transform3d rotation = lay_on_face_rotation(normal, trafo.get_matrix_no_offset());
-    instance.set_transformation(Geometry::Transformation(trafo.get_offset_matrix() * rotation * trafo.get_matrix_no_offset()));
-    // Drop this instance only: ensure_on_bed() skips instances without auto_drop and measures the first instance.
-    object.translate_instance(instance_idx, -object.instance_bounding_box(instance_idx).min.z() * Vec3d::UnitZ());
 }
 
 } // namespace Slic3r

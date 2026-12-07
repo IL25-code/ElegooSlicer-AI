@@ -38,10 +38,8 @@
 #include <vector>
 
 namespace Slic3r {
-// The application's log sinks (libslic3r/utils.cpp, set_log_path_and_level); the console one exists
-// only in builds with SLIC3R_CONSOLE_LOG.
+// The application's log sink (libslic3r/utils.cpp, set_log_path_and_level); ElegooSlicer has no console sink.
 extern boost::shared_ptr<boost::log::sinks::synchronous_sink<boost::log::sinks::text_file_backend>>      g_log_sink;
-extern boost::shared_ptr<boost::log::sinks::asynchronous_sink<boost::log::sinks::text_ostream_backend>> g_console_log_sink;
 } // namespace Slic3r
 
 namespace Slic3r::AISlicer {
@@ -213,18 +211,12 @@ void install_log_scrubber()
             strm << scrub_log_line(std::move(line));
         };
     };
-    // The lines upstream writes (set_log_path_and_level): the file's, and the console's with spaces.
+    // The lines upstream writes (set_log_path_and_level).
     if (g_log_sink)
         g_log_sink->set_formatter(scrubbed(expr::stream << "[" << expr::attr<boost::log::trivial::severity_level>("Severity") << "]\t"
                                                         << expr::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S.%f")
                                                         << "[Thread " << expr::attr<boost::log::attributes::current_thread_id::value_type>("ThreadID")
                                                         << "]" << ":" << expr::smessage));
-    if (g_console_log_sink)
-        g_console_log_sink->set_formatter(
-            scrubbed(expr::stream << "[" << expr::attr<boost::log::trivial::severity_level>("Severity") << "]\t"
-                                  << expr::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S.%f") << " "
-                                  << "[Thread " << expr::attr<boost::log::attributes::current_thread_id::value_type>("ThreadID") << "]"
-                                  << ": " << expr::smessage));
 }
 
 std::string remote_filename(const std::string& name, const std::string& extension)

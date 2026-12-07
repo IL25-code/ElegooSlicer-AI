@@ -107,7 +107,7 @@ These upstream behaviours are used as they are:
   (`PrintHost::support_device_list_management`, host type ElegooLink) upload through Elegoo's
   `PrinterManager` instead; the printer tools refuse them for now. `src/aislicer/Cc2Lan.*` (CC2 over
   MQTT) is no longer used by any tool.
-  The log scrubber replaces the formatters of `Slic3r::g_log_sink` and `g_console_log_sink`
+  The log scrubber replaces the formatter of `Slic3r::g_log_sink` (ElegooSlicer has no console sink)
   (`libslic3r/utils.cpp`, external linkage but no header, so `src/aislicer/PrinterLogic.cpp`
   declares them) with the same line formats plus scrubbing; a rename shows up as a link error, a format change upstream needs the copy updated.
   Besides known secrets it masks the rest of any line naming `printhost_apikey`,

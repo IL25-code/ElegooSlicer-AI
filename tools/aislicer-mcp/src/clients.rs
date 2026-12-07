@@ -412,6 +412,19 @@ mod tests {
     }
 
     #[test]
+    fn codex_inline_and_dotted_tables() {
+        for before in ["mcp_servers = { other = { command = \"x\" } }
+", "mcp_servers.other.command = \"x\"
+"] {
+            let out = toml_edit_doc(before, Some(EXE)).unwrap().unwrap();
+            let doc: toml_edit::DocumentMut = out.parse().unwrap();
+            assert_eq!(doc["mcp_servers"][NAME]["command"].as_str(), Some(EXE), "{out}");
+            assert_eq!(doc["mcp_servers"]["other"]["command"].as_str(), Some("x"), "{out}");
+            assert_eq!(toml_edit_doc(&out, None).unwrap().unwrap(), before);
+        }
+    }
+
+    #[test]
     fn claude_code_file_is_next_to_its_folder() {
         let (_t, mut p) = temp_paths("cc");
         let c = find("claude-code").unwrap();

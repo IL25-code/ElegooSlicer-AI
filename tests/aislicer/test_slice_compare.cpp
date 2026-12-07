@@ -136,9 +136,11 @@ TEST_CASE("Reading a G-code file takes only its head and tail", "[AISlicer][Slic
     CHECK(error_code(other.path()) == "PRECONDITION_FAILED");
     CHECK(error_code(other.path().string() + ".missing") == "NOT_FOUND");
 
-    ScopedTemporaryDir folder;
-    boost::filesystem::create_directory(folder.path() / "x.gcode");
+    ScopedTemporaryFile folder(""); // ElegooSlicer's test_utils has no ScopedTemporaryDir
+    boost::filesystem::create_directories(folder.path() / "x.gcode");
     CHECK(error_code(folder.path() / "x.gcode") == "INVALID_ARGUMENT");
+    boost::system::error_code ec;
+    boost::filesystem::remove_all(folder.path(), ec);
 }
 
 TEST_CASE("A config block longer than the first tail window is still read", "[AISlicer][SliceCompare]")

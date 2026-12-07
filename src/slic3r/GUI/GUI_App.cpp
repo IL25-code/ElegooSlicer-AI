@@ -273,7 +273,7 @@ bool is_associate_files(std::wstring extend)
     wchar_t app_path[MAX_PATH];
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
-    std::wstring prog_id             = L" Elegoo.Slicer.1";
+    std::wstring prog_id             = L" Elegoo.SlicerAI.1"; // AISlicer: not the official app's " Elegoo.Slicer.1"
     std::wstring reg_base            = L"Software\\Classes";
     std::wstring reg_extension       = reg_base + L"\\." + extend;
 
@@ -289,6 +289,22 @@ bool is_associate_files(std::wstring extend)
         return true;
 
     return false;
+}
+
+// AISlicer: the official ElegooSlicer registers elegooslicer:// on every start too. Take the scheme only when
+// nobody has it or its program is gone, so ElegooSlicer AI next to it does not steal its web links.
+static bool url_scheme_free_or_ours(const std::wstring& scheme)
+{
+    wxRegKey key(wxRegKey::HKCU, "Software\\Classes\\" + scheme + "\\shell\\open\\command");
+    if (!key.Exists())
+        return true;
+    const std::wstring cmd = key.QueryDefaultValue().ToStdWstring(); // "\"<exe>\" \"%1\""
+    const size_t end = cmd.size() > 1 && cmd[0] == L'"' ? cmd.find(L'"', 1) : std::wstring::npos;
+    if (end == std::wstring::npos)
+        return true;
+    const boost::filesystem::path exe(cmd.substr(1, end - 1));
+    boost::system::error_code ec;
+    return !boost::filesystem::exists(exe, ec) || boost::filesystem::equivalent(exe, boost::dll::program_location(), ec);
 }
 #endif
 
@@ -2991,7 +3007,8 @@ bool GUI_App::on_init_inner()
             associate_files(L"step");
             associate_files(L"stp");
         }
-        associate_url(L"elegooslicer");
+        if (url_scheme_free_or_ours(L"elegooslicer"))
+            associate_url(L"elegooslicer");
 
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
@@ -8321,7 +8338,8 @@ void GUI_App::open_preferences(size_t open_on_tab, const std::string& highlight_
                     associate_files(L"step");
                     associate_files(L"stp");
                 }
-                associate_url(L"elegooslicer");
+                if (url_scheme_free_or_ours(L"elegooslicer"))
+                    associate_url(L"elegooslicer");
             }
             else {
                 if (app_config->get("associate_gcode") == "true")
@@ -9517,8 +9535,8 @@ void GUI_App::associate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Elegoo.Slicer.1";
-    std::wstring prog_desc = L"ElegooSlicer";
+    std::wstring prog_id = L" Elegoo.SlicerAI.1"; // AISlicer: not the official app's " Elegoo.Slicer.1"
+    std::wstring prog_desc = L"ElegooSlicer AI";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;
@@ -9544,8 +9562,8 @@ void GUI_App::disassociate_files(std::wstring extend)
     ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
 
     std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Elegoo.Slicer.1";
-    std::wstring prog_desc = L"ElegooSlicer";
+    std::wstring prog_id = L" Elegoo.SlicerAI.1"; // AISlicer: not the official app's " Elegoo.Slicer.1"
+    std::wstring prog_desc = L"ElegooSlicer AI";
     std::wstring prog_command = prog_path + L" \"%1\"";
     std::wstring reg_base = L"Software\\Classes";
     std::wstring reg_extension = reg_base + L"\\." + extend;

@@ -49,7 +49,7 @@ void register_app_tools(Registry& registry)
                                {"core_profile", gl.is_core_profile()}};
                 const DialogCounts dialogs = dialog_counts();
                 return json{{"name", SLIC3R_APP_NAME},
-                            {"version", SoftFever_VERSION},
+                            {"version", ELEGOOSLICER_VERSION},
                             {"build", GIT_COMMIT_HASH},
                             {"data_dir", data_dir()},
                             {"gl", gl_json},

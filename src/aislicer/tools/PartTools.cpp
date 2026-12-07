@@ -120,7 +120,7 @@ json add_part(GUI::Plater& p, const json& args, CallContext& ctx)
 
     AutomationScope scope(ctx, "model.add_part");
     if (!primitive.empty())
-        list.load_generic_subobject(primitive, vtype, false);
+        list.load_generic_subobject(primitive, vtype); // ElegooSlicer's takes the default size, no dialog
     else {
         // ObjectList::load_subobject without its file dialog.
         wxArrayString files;

@@ -238,7 +238,7 @@ void show_3d_view(GUI::Plater& p)
     GUI::MainFrame* frame = GUI::wxGetApp().mainframe;
     if (frame == nullptr || p.is_view3D_shown())
         return;
-    frame->select_tab(wxString(TAB_ID_PREPARE));
+    frame->select_tab(size_t(GUI::MainFrame::tp3DEditor));
     // The tab bar only posts the canvas switch; make it now, so the caller works on the 3D view and its selection.
     p.select_view_3D("3D");
 }

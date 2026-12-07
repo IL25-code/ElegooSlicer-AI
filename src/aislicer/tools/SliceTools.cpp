@@ -158,7 +158,7 @@ ToolDef start_tool()
                 }
                 GUI::SimpleEvent evt(all ? GUI::EVT_GLTOOLBAR_SLICE_ALL : GUI::EVT_GLTOOLBAR_SLICE_PLATE, &p);
                 p.GetEventHandler()->ProcessEvent(evt);
-                GUI::wxGetApp().mainframe->select_tab(wxString(TAB_ID_PREVIEW));
+                GUI::wxGetApp().mainframe->select_tab(size_t(GUI::MainFrame::tpPreview));
                 // Slice all may have queued the next plate instead of starting a sliced first one (Plater::reslice).
                 if (!p.background_process().running() && !(all && p.is_background_process_slicing())) {
                     // reslice() returned without starting: nothing to do, or the plate cannot be sliced.

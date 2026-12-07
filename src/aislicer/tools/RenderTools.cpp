@@ -92,7 +92,7 @@ bool canvas_shown(GUI::Plater& p, bool preview) { return preview ? p.is_preview_
 
 // Selects a tab as a click would, keeping the tab bar and the canvas in step. The Prepare and
 // Preview tabs post the canvas switch to the Plater, so drawing happens in a later UI call.
-void select_tab(const wxString& id) { GUI::wxGetApp().mainframe->select_tab(id); }
+void select_tab(int page) { GUI::wxGetApp().mainframe->select_tab(size_t(page)); } // ElegooSlicer selects tabs by index
 
 // The `camera` input: a preset name, or a free camera at `eye` looking at `target` (mm, world).
 json camera_property()
@@ -156,7 +156,7 @@ Image capture(GUI::Plater& p, GUI::GLCanvas3D& canvas, const json& camera_spec, 
 // then returns to the tab the user had.
 ToolResult render_with(bool preview, CallContext& ctx, const std::function<ToolResult(GUI::Plater&)>& draw)
 {
-    wxString user_tab; // empty: no switch
+    int user_tab = -1; // the person's tab before the switch; -1: no switch
     json     content;
     Image    image;
     // The tab switch reaches the canvas through posted events, and a switch posted by an earlier call
@@ -169,9 +169,9 @@ ToolResult render_with(bool preview, CallContext& ctx, const std::function<ToolR
                 if (preview && !plater().get_partplate_list().get_curr_plate()->is_slice_result_valid())
                     throw ToolError("PRECONDITION_FAILED", "The plate is not sliced; call slice.start first");
                 if (!canvas_shown(plater(), preview)) {
-                    if (user_tab.empty())
-                        user_tab = GUI::wxGetApp().mainframe->m_tabpanel->GetSelectedPageName();
-                    select_tab(preview ? TAB_ID_PREVIEW : TAB_ID_PREPARE);
+                    if (user_tab < 0)
+                        user_tab = GUI::wxGetApp().mainframe->m_tabpanel->GetSelection();
+                    select_tab(preview ? GUI::MainFrame::tpPreview : GUI::MainFrame::tp3DEditor);
                 }
                 return json();
             },
@@ -182,7 +182,7 @@ ToolResult render_with(bool preview, CallContext& ctx, const std::function<ToolR
                                    if (!canvas_shown(p, preview))
                                        return json(false);
                                    Slic3r::ScopeGuard restore([&] {
-                                       if (!user_tab.empty())
+                                       if (user_tab >= 0)
                                            select_tab(user_tab);
                                    });
                                    ToolResult r = draw(p);
@@ -195,7 +195,7 @@ ToolResult render_with(bool preview, CallContext& ctx, const std::function<ToolR
         if (drawn)
             break;
         if (attempt == 40) {
-            run_on_ui([&] { if (!user_tab.empty()) select_tab(user_tab); return json(); }, ctx);
+            run_on_ui([&] { if (user_tab >= 0) select_tab(user_tab); return json(); }, ctx);
             throw ToolError("PRECONDITION_FAILED", std::string("AISlicer did not switch to the ") + (preview ? "Preview" : "Prepare") + " tab");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));

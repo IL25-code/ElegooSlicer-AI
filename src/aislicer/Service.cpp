@@ -178,7 +178,7 @@ void start(bool enabled_in_settings, int http_port)
         opt.socket_path    = socket_path();
         opt.token          = load_or_create_token(data_dir() + "/aislicer/mcp_token");
         opt.server_name    = SLIC3R_APP_NAME;
-        opt.server_version = SoftFever_VERSION;
+        opt.server_version = ELEGOOSLICER_VERSION;
         const std::string path = opt.socket_path;
 
         auto server = std::make_unique<RpcServer>(*registry, std::move(opt));

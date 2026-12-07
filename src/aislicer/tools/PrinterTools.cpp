@@ -201,15 +201,9 @@ wxString start_question(const std::string& printer_name, const std::string& file
         q = GUI::format_wxstr(_L("An AI agent wants to print the file \"%1%\" that is already on the printer \"%2%\"."), file, printer);
     else
         // TRN %1% printer name, %2% file name, %3% print time (for example 1h5m), %4% filament weight in whole grams.
-        q = GUI::format_wxstr(_L("An AI agent wants to start a print on the printer \"%1%\".
-
-File: %2%
-Estimated time: %3%
-Filament: %4% g"),
+        q = GUI::format_wxstr(_L("An AI agent wants to start a print on the printer \"%1%\".\n\nFile: %2%\nEstimated time: %3%\nFilament: %4% g"),
                               printer, file, get_time_dhms(slice.value("time_s", 0.f)), std::lround(slice.value("total_weight_g", 0.)));
-    return q + "
-
-" + _L("Make sure the build plate is empty and ready. Start the print?");
+    return q + "\n\n" + _L("Make sure the build plate is empty and ready. Start the print?");
 }
 
 ToolDef upload_tool()

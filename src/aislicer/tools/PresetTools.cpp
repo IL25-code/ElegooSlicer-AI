@@ -53,8 +53,7 @@ PresetNameStatus check_preset_name(const PresetCollection& presets, const std::s
     info.clear();
     const char* unusable_symbols = "<>[]:/\\|?*\"";
     if (name.find_first_of(unusable_symbols) != std::string::npos) {
-        info = _L("Name is invalid;") + "
-" + _L("illegal characters:") + " " + unusable_symbols;
+        info = _L("Name is invalid;") + "\n" + _L("illegal characters:") + " " + unusable_symbols;
         return PresetNameStatus::Invalid;
     }
     if (std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; })) {
@@ -62,9 +61,7 @@ PresetNameStatus check_preset_name(const PresetCollection& presets, const std::s
         return PresetNameStatus::Invalid;
     }
     if (name.find(PresetCollection::get_suffix_modified()) != std::string::npos) {
-        info = _L("Name is invalid;") + "
-" + _L("illegal suffix:") + "
-	" + GUI::from_u8(PresetCollection::get_suffix_modified());
+        info = _L("Name is invalid;") + "\n" + _L("illegal suffix:") + "\n\t" + GUI::from_u8(PresetCollection::get_suffix_modified());
         return PresetNameStatus::Invalid;
     }
     if (name == "Default Setting" || name == PresetBundle::ORCA_DEFAULT_FILAMENT_PLACEHOLDER || name == "Default Printer") {

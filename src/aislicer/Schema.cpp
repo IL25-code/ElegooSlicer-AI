@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace Slic3r::AISlicer {
 
@@ -85,7 +87,75 @@ void validate_array(const json& schema, const json& value, const std::string& pa
             validate(*items, value[i], path + "[" + std::to_string(i) + "]");
 }
 
+void check_subschema(const json& s, const std::string& at, std::vector<std::string>& out)
+{
+    if (s.is_boolean())
+        return;
+    if (!s.is_object()) {
+        out.push_back(at + ": a schema must be an object or a boolean, not " + std::string(s.type_name()));
+        return;
+    }
+    const auto bad = [&](const std::string& what) { out.push_back(at + ": " + what); };
+    static const std::set<std::string> TYPES{"object", "array", "string", "number", "integer", "boolean", "null"};
+    if (auto t = s.find("type"); t != s.end()) {
+        const json names = t->is_array() ? *t : json::array({*t});
+        if (names.empty())
+            bad("type is an empty list");
+        for (const json& n : names)
+            if (!n.is_string() || TYPES.count(n.get<std::string>()) == 0)
+                bad("type " + n.dump() + " is not a JSON Schema type");
+    }
+    if (auto p = s.find("properties"); p != s.end()) {
+        if (!p->is_object())
+            bad("properties must be an object");
+        else
+            for (const auto& [name, sub] : p->items())
+                check_subschema(sub, at + ".properties." + name, out);
+    }
+    if (auto r = s.find("required"); r != s.end()) {
+        if (!r->is_array())
+            bad("required must be a list");
+        else
+            for (const json& name : *r)
+                if (!name.is_string())
+                    bad("required lists a non-string " + name.dump());
+                else if (auto p = s.find("properties"); p != s.end() && p->is_object() && !p->contains(name.get<std::string>()))
+                    bad("required names " + name.dump() + ", which is not in properties");
+    }
+    for (const char* key : {"items", "additionalProperties", "not"})
+        if (auto sub = s.find(key); sub != s.end())
+            check_subschema(*sub, at + "." + key, out);
+    for (const char* key : {"oneOf", "anyOf", "allOf"})
+        if (auto list = s.find(key); list != s.end()) {
+            if (!list->is_array() || list->empty())
+                bad(std::string(key) + " must be a non-empty list");
+            else
+                for (std::size_t i = 0; i < list->size(); ++i)
+                    check_subschema((*list)[i], at + "." + key + "[" + std::to_string(i) + "]", out);
+        }
+    if (auto e = s.find("enum"); e != s.end() && (!e->is_array() || e->empty()))
+        bad("enum must be a non-empty list");
+    for (const char* key : {"minimum", "maximum"})
+        if (auto n = s.find(key); n != s.end() && !n->is_number())
+            bad(std::string(key) + " must be a number");
+    for (const char* key : {"minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"})
+        if (auto n = s.find(key); n != s.end() && !(n->is_number_integer() && n->get<std::int64_t>() >= 0))
+            bad(std::string(key) + " must be a non-negative integer");
+}
+
 } // namespace
+
+std::vector<std::string> schema_problems(const json& schema)
+{
+    std::vector<std::string> out;
+    if (!schema.is_object() || schema.value("type", json()) != "object")
+        out.push_back("$: an input schema must be {\"type\": \"object\", ...}");
+    for (const char* key : {"oneOf", "anyOf", "allOf"})
+        if (schema.is_object() && schema.contains(key))
+            out.push_back(std::string("$: ") + key + " is not allowed at the top level");
+    check_subschema(schema, "$", out);
+    return out;
+}
 
 void validate(const json& schema, const json& value, const std::string& path)
 {

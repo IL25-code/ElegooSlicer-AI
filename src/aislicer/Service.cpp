@@ -160,6 +160,22 @@ void stop_http_adapter()
 
 } // namespace
 
+void register_all_tools(Registry& registry)
+{
+    register_app_tools(registry);
+    register_settings_tools(registry);
+    register_model_tools(registry);
+    register_part_tools(registry);
+    register_paint_tools(registry);
+    register_preset_tools(registry);
+    register_project_tools(registry);
+    register_slice_tools(registry);
+    register_export_tools(registry);
+    register_plate_tools(registry);
+    register_render_tools(registry);
+    register_printer_tools(registry);
+}
+
 void start(bool enabled_in_settings, int http_port)
 {
     if ((!enabled_in_settings && env("AISLICER_MCP") != "1") || g_server)
@@ -167,18 +183,7 @@ void start(bool enabled_in_settings, int http_port)
     try {
         set_shutting_down(false);
         auto registry = std::make_unique<Registry>();
-        register_app_tools(*registry);
-        register_settings_tools(*registry);
-        register_model_tools(*registry);
-        register_part_tools(*registry);
-        register_paint_tools(*registry);
-        register_preset_tools(*registry);
-        register_project_tools(*registry);
-        register_slice_tools(*registry);
-        register_export_tools(*registry);
-        register_plate_tools(*registry);
-        register_render_tools(*registry);
-        register_printer_tools(*registry);
+        register_all_tools(*registry);
 
         RpcServer::Options opt;
         opt.socket_path    = socket_path();

@@ -160,7 +160,7 @@ ToolDef add_part_tool()
         {"required", {"object_id", "type", "shape"}},
         {"properties",
          {{"object_id", id_property("object")},
-          {"type", volume_type_enum()},
+          {"type", volume_type_property()},
           {"shape",
            {{"oneOf",
              {{{"type", "object"},
@@ -234,7 +234,7 @@ ToolDef set_part_type_tool()
     t.read_only    = false;
     t.input_schema = {{"type", "object"},
                       {"required", {"volume_id", "type"}},
-                      {"properties", {{"volume_id", id_property("part")}, {"type", volume_type_enum()}, {"timeout_ms", timeout_property()}}},
+                      {"properties", {{"volume_id", id_property("part")}, {"type", volume_type_property()}, {"timeout_ms", timeout_property()}}},
                       {"additionalProperties", false}};
     t.run = [](const json& args, CallContext& ctx) {
         ToolResult r;

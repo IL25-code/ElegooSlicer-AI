@@ -62,7 +62,7 @@ void select_volume(GUI::Plater& p, size_t object_idx, size_t volume_idx);
 
 // "part", "negative", "modifier", "support_enforcer", "support_blocker", or "other".
 std::string volume_type_name(int type);
-json        volume_type_enum();
+json        volume_type_property();
 int         parse_volume_type(const std::string& name); // a ModelVolumeType
 
 // project.state's `objects`: the model as the agent addresses it, with every transform.

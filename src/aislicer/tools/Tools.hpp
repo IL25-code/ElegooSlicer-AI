@@ -32,6 +32,8 @@ void register_export_tools(Registry& registry);
 void register_plate_tools(Registry& registry);
 void register_render_tools(Registry& registry);
 void register_printer_tools(Registry& registry);
+// All of the above, as the MCP server lists them.
+void register_all_tools(Registry& registry);
 // UI thread. Records the keys, passwords and URL credentials of every printer connection, so
 // tool results and log lines can be scrubbed of them (PrinterLogic.hpp).
 void collect_printer_secrets();

@@ -280,12 +280,12 @@ std::string volume_type_name(int type)
     return "other";
 }
 
-json volume_type_enum()
+json volume_type_property()
 {
     json names = json::array();
     for (const auto& entry : VOLUME_TYPES)
         names.push_back(entry.second);
-    return names;
+    return {{"type", "string"}, {"enum", std::move(names)}};
 }
 
 int parse_volume_type(const std::string& name)

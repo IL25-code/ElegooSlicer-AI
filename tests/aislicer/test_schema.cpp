@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <string>
 
+using Slic3r::AISlicer::schema_problems;
 using Slic3r::AISlicer::ToolError;
 using Slic3r::AISlicer::validate;
 using json = nlohmann::json;
@@ -243,4 +244,27 @@ TEST_CASE("Validation agrees with the schema rules on fuzzed arguments", "[AISli
     // Both outcomes are exercised.
     CHECK(accepted > iterations / 10);
     CHECK(accepted < iterations - iterations / 10);
+}
+
+TEST_CASE("schema_problems accepts well-formed input schemas", "[AISlicer]")
+{
+    CHECK(schema_problems(import_schema).empty());
+    CHECK(schema_problems(plate_schema).empty());
+    CHECK(schema_problems(json{{"type", "object"}, {"properties", {{"type", {{"type", "string"}, {"enum", {"part", "modifier"}}}}}}})
+              .empty());
+}
+
+TEST_CASE("schema_problems names what Claude's API rejects", "[AISlicer]")
+{
+    // The model.add_part bug: a property named "type" whose schema was the bare list of names.
+    const json list_property = {{"type", "object"}, {"properties", {{"type", {"part", "modifier"}}}}};
+    CHECK(schema_problems(list_property) ==
+          std::vector<std::string>{"$.properties.type: a schema must be an object or a boolean, not array"});
+    CHECK_FALSE(schema_problems(json{{"type", "array"}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"oneOf", {json::object()}}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"type", "float"}}}}}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"items", {1}}}}}}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"enum", json::array()}}}}}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"required", {"a"}}, {"properties", json::object()}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"minLength", -1}}}}}}).empty());
 }

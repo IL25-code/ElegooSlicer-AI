@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <vector>
 
 namespace Slic3r::AISlicer {
 
@@ -16,5 +17,13 @@ namespace Slic3r::AISlicer {
 // minimum, maximum, minLength, maxLength (bytes), oneOf, anyOf.
 // Annotations (default, description, title, x-*) are ignored.
 void validate(const nlohmann::json& schema, const nlohmann::json& value, const std::string& path = "$");
+
+// What makes a tool's input schema unusable for MCP clients ("<location>: <problem>", empty when
+// none). Claude's API checks input schemas against JSON Schema draft 2020-12 and drops a tool whose
+// schema fails (a property schema that is a list, not an object or boolean, for example). Checks:
+// the root is {"type": "object"} without top-level oneOf/anyOf/allOf; every subschema is an object or
+// boolean; type, properties, items, additionalProperties, not, oneOf/anyOf/allOf, required, enum
+// and the numeric limits have their draft 2020-12 forms; required names are listed properties.
+std::vector<std::string> schema_problems(const nlohmann::json& schema);
 
 } // namespace Slic3r::AISlicer

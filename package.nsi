@@ -181,10 +181,10 @@ Function .onInit
       StrCpy $LANGUAGE ${LANG_ENGLISH}
   ${EndIf}
 
-  ReadRegStr $UNINSTALL_PROG ${PRODUCT_UNINST_ROOT_KEY} ${PRODUCT_UNINST_KEY} "UninstallString"
-  ReadRegStr $OLD_VER ${PRODUCT_UNINST_ROOT_KEY} ${PRODUCT_UNINST_KEY} "DisplayVersion"
-  ReadRegStr $UNINSTALL_PROG_32 ${PRODUCT_UNINST_ROOT_KEY} ${PRODUCT_UNINST_KEY_32} "UninstallString"
-  ReadRegStr $OLD_VER_32 ${PRODUCT_UNINST_ROOT_KEY} ${PRODUCT_UNINST_KEY_32} "DisplayVersion"    
+  ReadRegStr $UNINSTALL_PROG ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString"
+  ReadRegStr $OLD_VER ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayVersion"
+  ReadRegStr $UNINSTALL_PROG_32 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY_32}" "UninstallString"
+  ReadRegStr $OLD_VER_32 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY_32}" "DisplayVersion"    
 
   nsProcess::_FindProcess "elegoo-slicer-ai.exe"
   Pop $R0 

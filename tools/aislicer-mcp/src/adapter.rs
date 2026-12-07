@@ -246,7 +246,7 @@ impl ServerHandler for Adapter {
                  2. Typical flow: project_state to see what is loaded; model_import (absolute file paths); \
                  settings_search / settings_get / settings_set for print settings; slice_start then slice_wait \
                  (slice_result for time and filament); export_gcode to save, or printer_list then printer_upload \
-                 and printer_start_print to print. render_model / render_preview return images to check the result.\n\
+                 (start: true to print; printer_status and printer_slots for Elegoo printers). render_model / render_preview return images to check the result.\n\
                  3. Some actions (starting a print, overwriting files) show a Yes/No dialog in the slicer window: \
                  tell the user to answer it there. A No comes back as an error; don't retry it without asking.\n\
                  4. Before recommending settings or diagnosing a print problem, read the slicing knowledge base \

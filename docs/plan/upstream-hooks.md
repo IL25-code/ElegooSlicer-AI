@@ -106,10 +106,18 @@ These upstream behaviours are used as they are:
   `Plater::SuppressSnapshots`, so `GLCanvas3D::render_offscreen` draws the gizmo's paint.
 - **Printers**: printer presets with a `print_host` (`PhysicalPrinterDialog`), `PrintHost::get_print_host`,
   `PrintHost::test`, and `PrintHost::upload` on an AISlicer thread, as `PrintHostJobQueue`'s worker
-  calls it. Elegoo printers that ElegooSlicer manages in its printer list
-  (`PrintHost::support_device_list_management`, host type ElegooLink) upload through Elegoo's
-  `PrinterManager` instead; the printer tools refuse them for now. `src/aislicer/Cc2Lan.*` (CC2 over
-  MQTT) is no longer used by any tool.
+  calls it. Elegoo printers that ElegooSlicer manages in its printer list (LAN and cloud) are used
+  by id through its own singletons, with no hook: `PrinterManager::getPrinterList`,
+  `getPrinterNetworkInfo`, `getSelectedPrinter` (the send dialog's preselection) and
+  `getPrinterStatusRaw` (temperatures and layer, cloud printers) for `printer.list` / `printer.status`;
+  `PrinterMmsManager::getPrinterMmsInfo` on the UI thread, as `PrintSendDialogEx` calls it, for
+  `printer.slots` and the slot map; `PrinterUploadManager::upload` with the `PrinterNetworkParams`
+  that `PrintHostJobQueue::priv::perform_job` builds from the send dialog's choices (bed type,
+  timelapse, bed leveling, auto refill, slot map; defaults are the dialog's `recent` app config
+  values) for `printer.upload`, `uploadAndStartPrint` only after the Yes. Starting a file already on
+  an Elegoo printer, pause, resume and stop have no PrinterManager call (the device page sends raw
+  printer messages), so the tools do not offer them. Printer presets of host type ElegooLink are
+  such printers and are left out of the connection list.
   The log scrubber replaces the formatter of `Slic3r::g_log_sink` (ElegooSlicer has no console sink)
   (`libslic3r/utils.cpp`, external linkage but no header, so `src/aislicer/PrinterLogic.cpp`
   declares them) with the same line formats plus scrubbing; a rename shows up as a link error, a format change upstream needs the copy updated.

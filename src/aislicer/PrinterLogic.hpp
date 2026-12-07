@@ -4,6 +4,8 @@
 // upload job table.
 #pragma once
 
+#include <libslic3r/PrinterNetworkInfo.hpp>
+
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -107,5 +109,27 @@ private:
 };
 
 UploadJobs& upload_jobs();
+
+// Elegoo printers (ElegooSlicer's PrinterManager, LAN and cloud). Only fields that are safe to show:
+// passwords, tokens, access and PIN codes, serial and mainboard numbers never reach a result.
+
+// "idle", "printing", "paused", ... for a PrinterStatus value; "unknown" for anything else.
+std::string printer_state_name(int status);
+// {id, name, model, vendor, firmware, network (lan|cloud), connected, state, capabilities}.
+json elegoo_printer_json(const PrinterNetworkInfo& printer);
+// Registers the printer's credentials with scrub().
+void add_elegoo_printer_secrets(const PrinterNetworkInfo& printer);
+// printer.status: the state ElegooSlicer keeps for the printer, plus temperatures and layer from
+// `raw`, the printer's own last full status (CC2 format; null or {} when there is none).
+json elegoo_status_json(const PrinterNetworkInfo& printer, const json& raw);
+// printer.slots: the material units (MMS / CANVAS) and their slots, labelled A1, A2, ... as
+// ElegooSlicer's send dialog labels them.
+json mms_slots_json(const PrinterMmsGroup& group);
+// A slot that holds a known filament (the send dialog's own check).
+bool tray_ready(const PrinterMmsTray& tray);
+// The slot map of printer.upload: `slot_map` is [{filament: 1-based project filament, slot: "A1"}].
+// Every filament in `used` (1-based, the plate's) must map to a ready slot of `group`, and nothing
+// else may be listed. Throws ToolError INVALID_ARGUMENT or PRECONDITION_FAILED.
+std::vector<PrintFilamentMmsMapping> build_slot_map(const json& slot_map, const std::vector<int>& used, const PrinterMmsGroup& group);
 
 } // namespace Slic3r::AISlicer

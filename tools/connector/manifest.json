@@ -30,6 +30,7 @@
     { "name": "slice_start", "description": "Slices the current plate." },
     { "name": "render_preview", "description": "Renders an image of the sliced preview." },
     { "name": "export_gcode", "description": "Saves the sliced G-code to a file." },
+    { "name": "printer_status", "description": "Reads an Elegoo printer's state, job progress and temperatures." },
     { "name": "printer_upload", "description": "Uploads to a printer; starting the print asks you first." }
   ],
   "tools_generated": true,

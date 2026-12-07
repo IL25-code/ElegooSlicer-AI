@@ -23,6 +23,7 @@
 #include <boost/smart_ptr/shared_ptr.hpp>
 
 #include <algorithm>
+#include <map>
 #include <atomic>
 #include <cctype>
 #include <cstddef>
@@ -398,6 +399,202 @@ UploadJobs& upload_jobs()
 {
     static UploadJobs jobs;
     return jobs;
+}
+
+std::string printer_state_name(int status)
+{
+    switch (status) {
+    case PRINTER_STATUS_OFFLINE: return "offline";
+    case PRINTER_STATUS_IDLE: return "idle";
+    case PRINTER_STATUS_PRINTING: return "printing";
+    case PRINTER_STATUS_PAUSED: return "paused";
+    case PRINTER_STATUS_PAUSING: return "pausing";
+    case PRINTER_STATUS_CANCELED: return "cancelled";
+    case PRINTER_STATUS_SELF_CHECKING: return "self_checking";
+    case PRINTER_STATUS_AUTO_LEVELING: return "auto_leveling";
+    case PRINTER_STATUS_PID_CALIBRATING: return "pid_calibrating";
+    case PRINTER_STATUS_RESONANCE_TESTING: return "resonance_testing";
+    case PRINTER_STATUS_UPDATING: return "updating";
+    case PRINTER_STATUS_FILE_COPYING: return "file_copying";
+    case PRINTER_STATUS_FILE_TRANSFERRING: return "file_transferring";
+    case PRINTER_STATUS_HOMING: return "homing";
+    case PRINTER_STATUS_PREHEATING: return "preheating";
+    case PRINTER_STATUS_FILAMENT_OPERATING: return "filament_operating";
+    case PRINTER_STATUS_EXTRUDER_OPERATING: return "extruder_operating";
+    case PRINTER_STATUS_PRINT_COMPLETED: return "completed";
+    case PRINTER_STATUS_RFID_RECOGNIZING: return "rfid_recognizing";
+    case PRINTER_STATUS_VIDEO_COMPOSING: return "video_composing";
+    case PRINTER_STATUS_EMERGENCY_STOP: return "emergency_stop";
+    case PRINTER_STATUS_POWER_LOSS_RECOVERY: return "power_loss_recovery";
+    case PRINTER_STATUS_INITIALIZING: return "initializing";
+    case PRINTER_STATUS_BUSY: return "busy";
+    case PRINTER_STATUS_ERROR: return "error";
+    case PRINTER_STATUS_ID_NOT_MATCH: return "id_not_match";
+    case PRINTER_STATUS_AUTH_ERROR: return "auth_error";
+    default: return "unknown";
+    }
+}
+
+json elegoo_printer_json(const PrinterNetworkInfo& printer)
+{
+    const bool connected = printer.connectStatus == PRINTER_CONNECT_STATUS_CONNECTED;
+    return {{"id", printer.printerId},
+            {"name", printer.printerName},
+            {"model", printer.printerModel},
+            {"vendor", printer.vendor},
+            {"firmware", printer.firmwareVersion},
+            {"network", printer.networkType == NETWORK_TYPE_WAN ? "cloud" : "lan"},
+            {"connected", connected},
+            {"state", connected ? printer_state_name(printer.printerStatus) : "offline"},
+            {"capabilities",
+             {{"material_slots", printer.systemCapabilities.supportsMultiFilament},
+              {"timelapse", printer.printCapabilities.supportsTimeLapse},
+              {"bed_leveling", printer.printCapabilities.supportsAutoBedLeveling},
+              {"auto_refill", printer.printCapabilities.supportsAutoRefill}}}};
+}
+
+void add_elegoo_printer_secrets(const PrinterNetworkInfo& printer)
+{
+    for (const std::string* s : {&printer.password, &printer.token, &printer.accessCode, &printer.pinCode})
+        add_secret(*s);
+}
+
+namespace {
+// {current, target} of a CC2 heater object ({"temperature": 25.1, "target": 0}); null when absent.
+json heater(const json& raw, const char* key)
+{
+    const auto it = raw.find(key);
+    if (it == raw.end() || !it->is_object() || !it->contains("temperature") || !(*it)["temperature"].is_number())
+        return nullptr;
+    json out = {{"current", (*it)["temperature"]}};
+    if (it->contains("target") && (*it)["target"].is_number())
+        out["target"] = (*it)["target"];
+    return out;
+}
+} // namespace
+
+json elegoo_status_json(const PrinterNetworkInfo& printer, const json& raw)
+{
+    json        out  = elegoo_printer_json(printer);
+    const auto& task = printer.printTask;
+    out["job"]       = nullptr;
+    if (!task.fileName.empty() || !task.taskName.empty() || !task.taskId.empty())
+        out["job"] = {{"file", task.fileName.empty() ? task.taskName : task.fileName},
+                      {"progress_pct", std::clamp(task.progress, 0, 100)},
+                      {"elapsed_s", task.currentTime},
+                      {"remaining_s", task.estimatedTime},
+                      {"total_s", task.totalTime}};
+    json errors = json::array();
+    for (const PrinterExceptionDetail& e : printer.exceptions)
+        errors.push_back({{"code", e.code}, {"level", e.level}, {"time", e.time}});
+    out["errors"] = errors;
+
+    json temps = json::object();
+    json layer = nullptr;
+    if (raw.is_object()) {
+        for (const auto& [name, key] : {std::pair<const char*, const char*>{"nozzle", "extruder"}, {"bed", "heater_bed"}, {"chamber", "ztemperature_sensor"}})
+            if (json t = heater(raw, key); !t.is_null())
+                temps[name] = t;
+        const auto ps = raw.find("print_status");
+        if (ps != raw.end() && ps->is_object() && ps->value("total_layer", 0) > 0 && out["job"].is_object())
+            layer = {{"current", ps->value("current_layer", 0)}, {"total", ps->value("total_layer", 0)}};
+    }
+    out["temperatures"] = temps.empty() ? json(nullptr) : temps;
+    out["layer"]        = layer;
+    return out;
+}
+
+bool tray_ready(const PrinterMmsTray& tray)
+{
+    return (tray.status == TRAY_STATUS_LOADED || tray.status == TRAY_STATUS_PRELOADED) && !tray.filamentType.empty() &&
+           !tray.filamentName.empty() && !tray.filamentColor.empty();
+}
+
+namespace {
+std::string tray_status_name(TrayStatus s)
+{
+    switch (s) {
+    case TRAY_STATUS_DISCONNECTED: return "empty";
+    case TRAY_STATUS_PRELOADED: return "preloaded";
+    case TRAY_STATUS_PRELOADED_UNKNOWN_FILAMENT: return "preloaded_unknown_filament";
+    case TRAY_STATUS_LOADED: return "loaded";
+    case TRAY_STATUS_LOADED_UNKNOWN_FILAMENT: return "loaded_unknown_filament";
+    case TRAY_STATUS_ERROR: return "error";
+    default: return "unknown";
+    }
+}
+
+json slot_json(const PrinterMmsTray& t)
+{
+    return {{"slot", t.trayName},
+            {"unit", t.mmsId},
+            {"tray", t.trayId},
+            {"status", tray_status_name(t.status)},
+            {"ready", tray_ready(t)},
+            {"type", t.filamentType},
+            {"name", t.filamentName},
+            {"color", t.filamentColor},
+            {"vendor", t.vendor},
+            {"preset", t.filamentPresetName}};
+}
+} // namespace
+
+json mms_slots_json(const PrinterMmsGroup& group)
+{
+    json units = json::array();
+    for (const PrinterMms& mms : group.mmsList) {
+        json slots = json::array();
+        for (const PrinterMmsTray& t : mms.trayList)
+            slots.push_back(slot_json(t));
+        units.push_back({{"unit", mms.mmsId},
+                         {"name", mms.mmsName},
+                         {"model", mms.mmsModel},
+                         {"connected", mms.connected},
+                         {"temperature", mms.temperature},
+                         {"humidity", mms.humidity},
+                         {"slots", slots}});
+    }
+    return {{"connected", group.connected},
+            {"system", group.mmsSystemName},
+            {"active_unit", group.activeMmsId},
+            {"active_tray", group.activeTrayId},
+            {"auto_refill", group.autoRefill},
+            {"units", units}};
+}
+
+std::vector<PrintFilamentMmsMapping> build_slot_map(const json& slot_map, const std::vector<int>& used, const PrinterMmsGroup& group)
+{
+    std::map<int, const PrinterMmsTray*> chosen;
+    for (const json& item : slot_map) {
+        const int   filament = item.at("filament").get<int>();
+        std::string label    = item.at("slot").get<std::string>();
+        std::transform(label.begin(), label.end(), label.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+        if (std::find(used.begin(), used.end(), filament) == used.end())
+            throw ToolError("INVALID_ARGUMENT", "Filament " + std::to_string(filament) + " is not used on this plate");
+        if (chosen.count(filament) != 0)
+            throw ToolError("INVALID_ARGUMENT", "Filament " + std::to_string(filament) + " is listed twice in slot_map");
+        const PrinterMmsTray* tray = nullptr;
+        for (const PrinterMms& mms : group.mmsList)
+            for (const PrinterMmsTray& t : mms.trayList)
+                if (t.trayName == label)
+                    tray = &t;
+        if (tray == nullptr)
+            throw ToolError("INVALID_ARGUMENT", "The printer has no slot \"" + label + "\"; see printer.slots");
+        if (!tray_ready(*tray))
+            throw ToolError("PRECONDITION_FAILED", "Slot " + label + " holds no known filament; see printer.slots");
+        chosen[filament] = tray;
+    }
+    std::vector<PrintFilamentMmsMapping> out;
+    for (const int f : used) {
+        const auto it = chosen.find(f);
+        if (it == chosen.end())
+            throw ToolError("INVALID_ARGUMENT", "Filament " + std::to_string(f) + " is used on this plate but has no slot in slot_map");
+        PrintFilamentMmsMapping m{};
+        m.index             = f - 1; // the send dialog's index: 0-based, the G-code's T number
+        m.mappedMmsFilament = *it->second;
+        out.push_back(std::move(m));
+    }
+    return out;
 }
 
 } // namespace Slic3r::AISlicer

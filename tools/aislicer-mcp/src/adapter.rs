@@ -222,7 +222,7 @@ impl Adapter {
                 CallToolResult::structured(json!({"connected": true, "tools": conn.tools.len()}))
             }
             Err(e) => error_result(json!({"connected": false, "error": e.to_string(),
-                "hint": "Start ElegooSlicer AI with MCP enabled (Preferences > AI agent connection (MCP), or AISLICER_MCP=1), then call aislicer_status again."})),
+                "hint": "Start ElegooSlicer AI with MCP enabled (Preferences > General > Features > AI agent connection (MCP), or AISLICER_MCP=1), then call aislicer_status again."})),
         }
     }
 }

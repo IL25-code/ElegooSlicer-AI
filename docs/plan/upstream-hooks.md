@@ -4,7 +4,7 @@ Every change ElegooSlicer AI makes to files that come from the official ElegooSl
 (`2d507e39a9`, ELEGOO-3D/ElegooSlicer `main`, an OrcaSlicer 2.4.2 fork). The MCP server was ported
 from AISlicer (OrcaSlicer 2.6, ElegooSlicerAI `2a164fbcd1`). Everything else lives in new files
 (`src/aislicer/`, `tests/aislicer/`, `tools/aislicer-mcp/`, `tools/connector/`, `docs/plan/`,
-`docs/guide/`). When merging a new ElegooSlicer release, these are the only places that can
+`docs/guide/`, `scripts/use_official_web_pages.ps1`, `resources/images/ElegooSlicerAI.*`). When merging a new ElegooSlicer release, these are the only places that can
 conflict; each line is marked `// AISlicer` (or `# AISlicer`, `; AISlicer`) in the source.
 
 Check the list after a merge with:
@@ -25,7 +25,12 @@ git diff --stat 2d507e39a9 -- . ':!docs' ':!src/aislicer' ':!tests/aislicer' ':!
 | `src/slic3r/GUI/GUI_App.cpp`, `Preferences.cpp` | translation catalogue name stays `ElegooSlicer` (`GetBestTranslation`, `AddCatalog`, `GetAvailableTranslations`) | Upstream `.mo` files load unchanged |
 | `src/slic3r/GUI/GUI_App.cpp` | `check_new_version_sf()` returns at once | No Elegoo app update replaces this build |
 | `src/slic3r/GUI/GUI_App.cpp` | no `CrashReporter::init` | No Sentry crash reports to Elegoo |
-| `package.nsi` | product name, install folder `ElegooSlicerAI`, uninstall and App Paths keys, shortcut names, installer file name | Installs next to ElegooSlicer |
+| `package.nsi` | product name, install folder `ElegooSlicerAI`, uninstall and App Paths keys, shortcut names, installer file name, `elegoo-ai-slicer.exe` in the running-app check and App Paths; the "Connect AI apps" page (`aislicer-mcp.exe --detect` / `--register`) and `--unregister` on uninstall | Installs next to ElegooSlicer; never closes or takes over the official app |
+| `src/slic3r/GUI/GUI_App.cpp` | file ProgID ` Elegoo.SlicerAI.1` (description "ElegooSlicer AI"); `elegooslicer://` registered only when no other program has it (`url_scheme_free_or_ours`) | File associations and web links of the official app stay its own |
+| `src/CMakeLists.txt` | `OUTPUT_NAME` `elegoo-ai-slicer` | Own exe name, so neither installer finds or closes the other app |
+| `src/dev-utils/platform/msw/ElegooSlicer.rc.in`, `src/slic3r/Utils/Process.cpp` | `elegoo-ai-slicer.exe` (`OriginalFilename`, the exe a new instance starts) | Same |
+| `src/dev-utils/platform/msw/ElegooSlicer.rc.in`, `package.nsi` | exe icon, installer and uninstaller icons (`MUI_ICON`, `MUI_UNICON`) and the shortcuts' icon: `resources/images/ElegooSlicerAI.ico` | The owner's logo (master `resources/images/ElegooSlicerAI.png`, 1024 px; also the `.mcpb` icon `tools/connector/icon.png`, 512 px). The window and taskbar icon come from the exe. Splash, About and the other in-app Elegoo logos are unchanged |
+| `build_release_windows.bat`, `.github/workflows/build_elegoo.yml` | installer file name; the (commented) signing step's exe name | Same |
 | `CMakeLists.txt` | installs `aislicer-mcp.exe` and `ElegooSlicer-AI.mcpb` (OPTIONAL) | The installer ships the MCP adapter and the Claude Desktop extension |
 | `.gitignore` | one block: token files, `/tools/aislicer-mcp/target/` | Secrets never committed (`.env` was ignored already) |
 
@@ -98,8 +103,8 @@ These upstream behaviours are used as they are:
   `update_model_object` calls; `GLGizmosManager::reset_all_states` closes an open gizmo first.
 - **Cut**: `Cut::perform_with_plane` and `Plater::apply_cut_object_to_model`, as `GLGizmoCut3D::perform_cut`
   calls them. Its two helpers `update_object_cut_id` and `synchronize_model_after_cut` have external
-  linkage in `GLGizmoCut.cpp` but no header, so `src/aislicer/tools/PaintTools.cpp` declares them;
-  a merge that makes them `static` shows up as a link error.
+  linkage in `GLGizmoCut.cpp` but no declaration upstream, so `GLGizmoCut.hpp` declares them (see
+  above); a merge that makes them `static` shows up as a link error.
 - **Lay flat**: `lay_on_face_planes`, `find_largest_plane`, `find_plane_by_normal` (`LayOnFace.hpp`)
   and `Selection::flattening_rotate` with `GLCanvas3D::do_rotate`, as the Lay on face gizmo does.
 - **Paint render**: `GLGizmosManager::open_gizmo` for the painting gizmo under

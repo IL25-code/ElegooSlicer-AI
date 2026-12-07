@@ -124,3 +124,72 @@ pub fn owner_only_problem(handle: HANDLE, kind: SE_OBJECT_TYPE) -> Option<&'stat
         problem
     }
 }
+
+/// Why the AI-app configs of this process's user should not be touched, if they should not: this
+/// process runs as another account than the one signed in to this session (an installer elevated
+/// over the shoulder with an administrator's account would otherwise edit the administrator's apps).
+pub fn other_user_than_signed_in() -> Option<String> {
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
+    };
+    use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
+    // SAFETY: out-pointers are valid; the WTS buffer is NUL-terminated and freed with WTSFreeMemory,
+    // the name buffer is 257 wide chars (UNLEN + 1).
+    let (signed_in, me) = unsafe {
+        let mut buf: windows_sys::core::PWSTR = null_mut();
+        let mut bytes = 0u32;
+        let signed_in = if WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSUserName, &mut buf, &mut bytes) != 0 {
+            let len = (0..).take_while(|&i| *buf.add(i) != 0).count();
+            let name = String::from_utf16_lossy(std::slice::from_raw_parts(buf, len));
+            WTSFreeMemory(buf.cast());
+            name
+        } else {
+            String::new()
+        };
+        let mut name = [0u16; 257];
+        let mut len = name.len() as u32;
+        let me = if GetUserNameW(name.as_mut_ptr(), &mut len) != 0 {
+            String::from_utf16_lossy(&name[..(len as usize).saturating_sub(1)])
+        } else {
+            String::new()
+        };
+        (signed_in, me)
+    };
+    if signed_in.is_empty() || me.is_empty() {
+        return Some("cannot tell which user is signed in".into());
+    }
+    (!signed_in.eq_ignore_ascii_case(&me))
+        .then(|| format!("this runs as {me}, but {signed_in} is signed in; add the apps from {signed_in}'s account"))
+}
+
+/// True when some app (Claude Desktop) opens .mcpb files.
+pub fn mcpb_registered() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegCloseKey, RegOpenKeyExW};
+    let name: Vec<u16> = ".mcpb\0".encode_utf16().collect();
+    let mut key: HKEY = null_mut();
+    // SAFETY: `name` is NUL-terminated; the key is closed when opened.
+    unsafe {
+        let found = RegOpenKeyExW(HKEY_CLASSES_ROOT, name.as_ptr(), 0, KEY_READ, &mut key) == 0;
+        if found {
+            RegCloseKey(key);
+        }
+        found
+    }
+}
+
+/// Opens the .mcpb with its app through Explorer, so the app starts as the signed-in user and not
+/// elevated like the installer.
+pub fn open_mcpb(file: &std::path::Path) -> Result<String, String> {
+    if !file.is_file() {
+        return Err(format!("{} not found", file.display()));
+    }
+    if !mcpb_registered() {
+        return Err("no app opens .mcpb files (Claude Desktop with extensions)".into());
+    }
+    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
+    std::process::Command::new(std::path::Path::new(&windir).join("explorer.exe"))
+        .arg(file)
+        .spawn()
+        .map_err(|e| format!("cannot open {}: {e}", file.display()))?;
+    Ok(format!("Claude Desktop: opened {}; click Install there", file.display()))
+}

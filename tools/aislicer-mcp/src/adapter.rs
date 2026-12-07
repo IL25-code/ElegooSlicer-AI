@@ -238,7 +238,7 @@ impl ServerHandler for Adapter {
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Operates the ElegooSlicer AI 3D slicer (an OrcaSlicer-based slicer for Elegoo and other printers) \
+                "Operates the ElegooSlicer AI 3D slicer (ELEGOO's ElegooSlicer, an OrcaSlicer-based slicer, with an MCP server) \
                  running on the user's computer. Tools mirror the GUI.\n\
                  1. Start with aislicer_status. If it says the slicer is not reachable (or only aislicer_status is \
                  listed), ask the user to start ElegooSlicer AI with Preferences > General > Features > \"AI agent \

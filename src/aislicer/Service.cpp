@@ -20,6 +20,7 @@
 #include <boost/log/trivial.hpp>
 
 #include <wx/process.h>
+#include <wx/utils.h>
 #include <wx/stdpaths.h>
 
 #ifdef _WIN32
@@ -111,8 +112,13 @@ void start_http_adapter(int port)
     const std::wstring  addr = L"127.0.0.1:" + std::to_wstring(port);
     const wchar_t*      argv[] = {exe.c_str(), L"--http", addr.c_str(), nullptr};
     auto*               proc = new HttpAdapter(port);
+    // The adapter's default token path is the default data folder's; with --datadir the token is elsewhere.
+    wxExecuteEnv env;
+    wxGetEnvMap(&env.env);
+    if (env.env.find("AISLICER_TOKEN_FILE") == env.env.end())
+        env.env["AISLICER_TOKEN_FILE"] = wxString((boost::filesystem::path(data_dir()) / "aislicer" / "mcp_token").wstring());
     // No output redirect: nobody would read the pipe, and a full pipe would block the adapter.
-    const long pid = wxExecute(argv, wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE, proc);
+    const long pid = wxExecute(argv, wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE, proc, &env);
     if (pid <= 0) {
         delete proc;
         BOOST_LOG_TRIVIAL(error) << "AISlicer MCP: could not start " << adapter.string();

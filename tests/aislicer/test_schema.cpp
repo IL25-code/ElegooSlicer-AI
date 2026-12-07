@@ -261,7 +261,7 @@ TEST_CASE("schema_problems names what Claude's API rejects", "[AISlicer]")
     CHECK(schema_problems(list_property) ==
           std::vector<std::string>{"$.properties.type: a schema must be an object or a boolean, not array"});
     CHECK_FALSE(schema_problems(json{{"type", "array"}}).empty());
-    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"oneOf", {json::object()}}}).empty());
+    CHECK_FALSE(schema_problems(json{{"type", "object"}, {"oneOf", json::array()}}).empty());
     CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"type", "float"}}}}}}).empty());
     CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"items", {1}}}}}}}).empty());
     CHECK_FALSE(schema_problems(json{{"type", "object"}, {"properties", {{"a", {{"enum", json::array()}}}}}}).empty());

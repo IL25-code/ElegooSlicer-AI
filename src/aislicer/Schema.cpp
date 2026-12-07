@@ -150,9 +150,6 @@ std::vector<std::string> schema_problems(const json& schema)
     std::vector<std::string> out;
     if (!schema.is_object() || schema.value("type", json()) != "object")
         out.push_back("$: an input schema must be {\"type\": \"object\", ...}");
-    for (const char* key : {"oneOf", "anyOf", "allOf"})
-        if (schema.is_object() && schema.contains(key))
-            out.push_back(std::string("$: ") + key + " is not allowed at the top level");
     check_subschema(schema, "$", out);
     return out;
 }

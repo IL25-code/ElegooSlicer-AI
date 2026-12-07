@@ -30,6 +30,9 @@ VIAddVersionKey "LegalCopyright" ""
 !include "MUI.nsh"
 !include "nsProcess.nsh"
 !include "WordFunc.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!include "nsDialogs.nsh"
 
 ; MUI 预定义常量
 !define MUI_ABORTWARNING
@@ -48,6 +51,8 @@ VIAddVersionKey "LegalCopyright" ""
 !insertmacro MUI_PAGE_LICENSE ".\LICENSE.txt"
 ; 安装目录选择页面
 !insertmacro MUI_PAGE_DIRECTORY
+; AISlicer: "Connect AI apps" page (aislicer-mcp.exe --detect / --register, see docs/guide/install.md)
+Page custom AIAppsPage AIAppsPageLeave
 ; 开始菜单设置页面
 var ICONS_GROUP
 ;!define MUI_STARTMENUPAGE_NODISABLE
@@ -61,6 +66,16 @@ var ICONS_GROUP
 !define LANG_CHINESE_SIMPLIFIED 2052
 
 LangString MUI_STARTMENUPAGE_TEXT ${LANG_ENGLISH} "Do not create shortcuts"
+LangString TXT_AIAPPS_TITLE ${LANG_ENGLISH} "Connect AI apps"
+LangString TXT_AIAPPS_TITLE ${LANG_CHINESE_SIMPLIFIED} "连接 AI 应用"
+LangString TXT_AIAPPS_SUB ${LANG_ENGLISH} "Use ElegooSlicer AI from the AI apps on this computer."
+LangString TXT_AIAPPS_SUB ${LANG_CHINESE_SIMPLIFIED} "在本机的 AI 应用中使用 ElegooSlicer AI。"
+LangString TXT_AIAPPS_INFO ${LANG_ENGLISH} "Adds ElegooSlicer AI to the checked AI apps as the MCP server $\"elegooslicer$\"; uninstalling removes it again. ElegooSlicer AI must be running with Preferences > General > Features > AI agent connection (MCP) on to use it."
+LangString TXT_AIAPPS_INFO ${LANG_CHINESE_SIMPLIFIED} "将 ElegooSlicer AI 作为 MCP 服务器 $\"elegooslicer$\" 添加到勾选的 AI 应用；卸载时会将其移除。使用时 ElegooSlicer AI 必须正在运行，并在 偏好设置 > 常规 > 功能 中打开 AI agent connection (MCP)。"
+LangString TXT_AIAPPS_NOTFOUND ${LANG_ENGLISH} "(not found)"
+LangString TXT_AIAPPS_NOTFOUND ${LANG_CHINESE_SIMPLIFIED} "（未找到）"
+LangString TXT_AIAPPS_DESKTOP ${LANG_ENGLISH} "Claude Desktop (opens the extension in Claude Desktop: click Install there)"
+LangString TXT_AIAPPS_DESKTOP ${LANG_CHINESE_SIMPLIFIED} "Claude Desktop（在 Claude Desktop 中打开扩展：请在那里点击 Install）"
 LangString MUI_STARTMENUPAGE_TEXT ${LANG_CHINESE_SIMPLIFIED} "不创建快捷方式"
 
 !define MUI_STARTMENUPAGE_TEXT_CHECKBOX $(MUI_STARTMENUPAGE_TEXT)
@@ -92,6 +107,64 @@ InstallDir "$PROGRAMFILES64\ElegooSlicerAI"
 InstallDirRegKey HKLM "${PRODUCT_UNINST_KEY}" "UninstallString"
 ShowInstDetails show
 ShowUnInstDetails show
+
+Var AIAPPS
+Var AIAPPS_SEEN
+Var AIAPPS_OUT
+Var CB_claudecode
+Var CB_codex
+Var CB_antigravity
+Var CB_gemini
+Var CB_cursor
+Var CB_vscode
+Var CB_claudedesktop
+
+; $AIAPPS = ",id,id," from the page or from /AIAPPS=id,id (silent install). Default: none.
+!macro AIAPP_BOX v id label y
+  ${NSD_CreateCheckbox} 0 ${y}u 100% 12u "${label}"
+  Pop $CB_${v}
+  ClearErrors
+  ${WordFind} "$AIAPPS_OUT" "${id}$\t" "E+1{" $R0
+  ${If} ${Errors}
+    EnableWindow $CB_${v} 0
+    ${NSD_SetText} $CB_${v} "${label} $(TXT_AIAPPS_NOTFOUND)"
+  ${Else}
+    ClearErrors
+    ${WordFind} "$AIAPPS" ",${id}," "E+1{" $R0
+    ${If} $AIAPPS_SEEN != "1"
+    ${OrIfNot} ${Errors}
+      ${NSD_Check} $CB_${v}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro AIAPP_READ v id
+  ${NSD_GetState} $CB_${v} $R0
+  ${If} $R0 == ${BST_CHECKED}
+    StrCpy $AIAPPS "$AIAPPS${id},"
+  ${EndIf}
+!macroend
+
+!macro AIAPP_REGISTER id
+  ClearErrors
+  ${WordFind} ",$AIAPPS," ",${id}," "E+1{" $R0
+  ${IfNot} ${Errors}
+    nsExec::ExecToLog '"$INSTDIR\aislicer-mcp.exe" --register ${id}'
+    Pop $R0
+    ${If} $R0 == 0
+      WriteRegDWORD ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "AIApp_${id}" 1
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro AIAPP_UNREGISTER id
+  ClearErrors
+  ReadRegDWORD $R0 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "AIApp_${id}"
+  ${If} $R0 == 1
+    nsExec::ExecToLog '"$INSTDIR\aislicer-mcp.exe" --unregister ${id}'
+    Pop $R0
+  ${EndIf}
+!macroend
 
 Section "MainSection" SEC01
   ; set shell context to all users
@@ -126,6 +199,14 @@ SectionEnd
 
 Section -Post
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; AI apps (per-user configs: aislicer-mcp uses this process's user profile, not SetShellVarContext)
+  !insertmacro AIAPP_REGISTER claude-code
+  !insertmacro AIAPP_REGISTER codex
+  !insertmacro AIAPP_REGISTER antigravity
+  !insertmacro AIAPP_REGISTER gemini
+  !insertmacro AIAPP_REGISTER cursor
+  !insertmacro AIAPP_REGISTER vscode
+  !insertmacro AIAPP_REGISTER claude-desktop
   WriteRegStr HKLM "${PRODUCT_DIR_REGKEY}" "" "$INSTDIR\elegoo-ai-slicer.exe"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayName" "$(^Name)"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString" "$INSTDIR\Uninstall.exe"
@@ -145,6 +226,54 @@ Var PUBLIC_DESKTOP_PATH
 Var OLD_PATH
 Var VER_INFO
 Var UNINSTALL_PATH
+Function AIAppsPage
+  !insertmacro MUI_HEADER_TEXT "$(TXT_AIAPPS_TITLE)" "$(TXT_AIAPPS_SUB)"
+  InitPluginsDir
+  ; The program is not installed yet: run a copy from the plugins folder (read only: --detect).
+  File "/oname=$PLUGINSDIR\aislicer-mcp.exe" "${INSTALL_PATH}\aislicer-mcp.exe"
+  nsExec::ExecToStack '"$PLUGINSDIR\aislicer-mcp.exe" --detect'
+  Pop $R1
+  Pop $AIAPPS_OUT
+  nsDialogs::Create 1018
+  Pop $R0
+  ${If} $R0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 36u "$(TXT_AIAPPS_INFO)"
+  Pop $R0
+  ${If} $R1 != 0
+    ; exit 3: the installer runs as another user than the one signed in (message in the output)
+    ${NSD_CreateLabel} 0 44u 100% 60u "$AIAPPS_OUT"
+    Pop $R0
+    StrCpy $AIAPPS ""
+    StrCpy $AIAPPS_OUT ""
+    nsDialogs::Show
+    Return
+  ${EndIf}
+  !insertmacro AIAPP_BOX claudecode claude-code "Claude Code" 42
+  !insertmacro AIAPP_BOX codex codex "Codex (CLI, IDE extension, app)" 56
+  !insertmacro AIAPP_BOX antigravity antigravity "Antigravity" 70
+  !insertmacro AIAPP_BOX gemini gemini "Gemini CLI" 84
+  !insertmacro AIAPP_BOX cursor cursor "Cursor" 98
+  !insertmacro AIAPP_BOX vscode vscode "VS Code" 112
+  !insertmacro AIAPP_BOX claudedesktop claude-desktop "$(TXT_AIAPPS_DESKTOP)" 126
+  nsDialogs::Show
+FunctionEnd
+
+Function AIAppsPageLeave
+  StrCpy $AIAPPS_SEEN "1"
+  StrCpy $AIAPPS ","
+  ${If} $AIAPPS_OUT == ""
+    Return
+  ${EndIf}
+  !insertmacro AIAPP_READ claudecode claude-code
+  !insertmacro AIAPP_READ codex codex
+  !insertmacro AIAPP_READ antigravity antigravity
+  !insertmacro AIAPP_READ gemini gemini
+  !insertmacro AIAPP_READ cursor cursor
+  !insertmacro AIAPP_READ vscode vscode
+  !insertmacro AIAPP_READ claudedesktop claude-desktop
+FunctionEnd
 
 ; 定义语言字符串
 LangString TXT_UNINSTALL_SUCCESS ${LANG_ENGLISH} "$(^Name) has been successfully removed from your computer."
@@ -173,6 +302,13 @@ Function .onInit
   ; set shell context to all users
   SetShellVarContext all
   SetRegView 64
+  ; /AIAPPS=claude-code,codex,... : AI apps to connect (silent installs connect none without it)
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/AIAPPS=" $AIAPPS
+  ${If} ${Errors}
+    StrCpy $AIAPPS ""
+  ${EndIf}
   ;!insertmacro MUI_LANGDLL_DISPLAY 
   System::Call 'Kernel32::GetUserDefaultUILanguage() i.r0'
   ${If} $0 == ${LANG_CHINESE_SIMPLIFIED}
@@ -254,6 +390,15 @@ Section Uninstall
   Delete "$DESKTOP\ElegooSlicer AI.lnk"
   Delete "$SMPROGRAMS\$ICONS_GROUP\ElegooSlicer AI.lnk"
   RMDir "$SMPROGRAMS\$ICONS_GROUP"
+
+  ; AI apps connected by the installer: take our entry out again (before the program is deleted)
+  !insertmacro AIAPP_UNREGISTER claude-code
+  !insertmacro AIAPP_UNREGISTER codex
+  !insertmacro AIAPP_UNREGISTER antigravity
+  !insertmacro AIAPP_UNREGISTER gemini
+  !insertmacro AIAPP_UNREGISTER cursor
+  !insertmacro AIAPP_UNREGISTER vscode
+  !insertmacro AIAPP_UNREGISTER claude-desktop
 
   RMDir /r "$INSTDIR"
 

@@ -442,7 +442,9 @@ json save(const json& args, CallContext& ctx)
     if (status == PresetNameStatus::Warning && name != edited.name && !args.value("overwrite", false))
         throw ToolError("CONFLICT", "A preset named \"" + name + "\" exists; pass overwrite: true to replace it", {{"name", name}});
     AutomationScope scope(ctx);
-    if (!preset_tab(type).save_preset(name, args.value("detach", false)))
+    // ElegooSlicer's save_preset returns nothing: a save a dialog stopped leaves another preset selected, or it dirty.
+    preset_tab(type).save_preset(name, args.value("detach", false));
+    if (coll.get_selected_preset_name() != name || coll.current_is_dirty())
         throw ToolError("PRECONDITION_FAILED", "The preset was not saved; the diagnostics list the dialog that stopped it");
     return {{"name", name}, {"presets", active_presets()}};
 }
@@ -512,7 +514,8 @@ json remove(const json& args, CallContext& ctx)
     AutomationScope   scope(ctx);
     const Preset      copy     = p;
     const std::string selected = coll.get_selected_preset_name();
-    GUI::wxGetApp().delete_preset_from_cloud(copy);
+    if (!copy.setting_id.empty()) // as Tab::delete_preset does
+        GUI::wxGetApp().delete_preset_from_cloud(copy.setting_id, copy.file);
     if (!coll.delete_preset(name))
         throw ToolError("INTERNAL", "The preset could not be deleted");
     bundle().update_compatible(PresetSelectCompatibleType::Never);

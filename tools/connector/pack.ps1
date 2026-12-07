@@ -13,7 +13,8 @@ $stage = Join-Path $OutDir 'stage'
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force "$stage\server" | Out-Null
 Copy-Item "$PSScriptRoot\manifest.json" $stage
-Copy-Item "$repo\resources\images\ElegooSlicer_128px.png" "$stage\icon.png"
+# icon.png: resources\images\ElegooSlicer_gradient.svg (the ElegooSlicer_128px.png logo) drawn at 512 x 512.
+Copy-Item "$PSScriptRoot\icon.png" "$stage\icon.png"
 Copy-Item "$adapter\target\release\aislicer-mcp.exe" "$stage\server\"
 Copy-Item "$repo\LICENSE.txt" "$stage\LICENSE.txt"
 

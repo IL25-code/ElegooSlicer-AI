@@ -653,3 +653,11 @@ async fn http_only_on_loopback() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("loopback"));
 }
+
+/// serverInfo and --version report the crate version; the .mcpb manifest must say the same.
+#[test]
+fn version_matches_the_mcpb_manifest() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../connector/manifest.json");
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+}

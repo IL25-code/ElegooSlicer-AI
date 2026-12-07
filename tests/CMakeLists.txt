@@ -40,9 +40,9 @@ function(orcaslicer_copy_test_dlls)
     endif()
     foreach(_cfg IN LISTS _configs)
         if (_cfg STREQUAL "Debug")
-            orcaslicer_copy_dlls(COPY_DLLS "Debug" "d" _unused_dlls)
+            elegooslicer_copy_dlls(COPY_DLLS "Debug" "d" _unused_dlls) # AISlicer: ElegooSlicer's name; the tests did not configure on Windows
         else()
-            orcaslicer_copy_dlls(COPY_DLLS "${_cfg}" "" _unused_dlls)
+            elegooslicer_copy_dlls(COPY_DLLS "${_cfg}" "" _unused_dlls) # AISlicer
         endif()
     endforeach()
 endfunction()

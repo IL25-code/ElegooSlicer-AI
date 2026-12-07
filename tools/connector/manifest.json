@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "elegooslicer-ai",
   "display_name": "ElegooSlicer AI",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lets Claude operate ElegooSlicer AI on this computer: import models, change settings, slice, preview, export G-code and send prints. Needs ElegooSlicer AI running with its MCP connection turned on.",
   "long_description": "Connects Claude Desktop to ElegooSlicer AI (the official ElegooSlicer with a built-in MCP server). Claude can import and arrange models, read and change print settings, slice, render previews, compare slices, export G-code and upload to your printers. Starting a print always shows a Yes/No dialog in the slicer first.\n\nElegooSlicer AI must be running, with the connection turned on: Preferences > General > Features > \"AI agent connection (MCP)\", then restart the slicer. Only your own Windows user account can connect. Ask Claude to run aislicer_status to check the connection.",
   "author": {

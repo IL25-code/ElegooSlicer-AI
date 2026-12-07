@@ -37,6 +37,12 @@ const std::map<std::string, PresetType>& owners()
             m.emplace(k, PresetType::Filament);
         for (const std::string& k : Preset::printer_options())
             m.emplace(k, PresetType::Printer);
+        // ElegooSlicer lists keys (silent_mode) that handle_legacy() drops on load: a write to them never sticks.
+        for (auto it = m.begin(); it != m.end();) {
+            std::string key = it->first, value;
+            PrintConfigDef::handle_legacy(key, value);
+            it = key.empty() ? m.erase(it) : std::next(it);
+        }
         return m;
     }();
     return map;

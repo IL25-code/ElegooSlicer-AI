@@ -17,15 +17,33 @@ ElegooSlicer AI has an MCP server built in. An AI app connects to it through the
 
 ## Claude Desktop
 
-1. Open the Start menu and click **Add ElegooSlicer AI to Claude Desktop**. Or double-click
-   `ElegooSlicer-AI.mcpb` in `C:\Program Files\ElegooSlicer AI\`.
-2. Claude Desktop opens and asks you to install the extension. Click **Install**.
-3. The extension appears in Claude Desktop's settings, under **Extensions**, where you can turn it
-   off or remove it.
+The extension `ElegooSlicer-AI.mcpb` carries its own copy of the adapter, so updating the slicer
+never touches the copy Claude Desktop runs. It is in `C:\Program Files\ElegooSlicer AI\` once the
+installer has run, or in `build\connector\` after `tools\connector\pack.ps1` in a source build.
+
+**Install (or update):**
+
+1. In Claude Desktop: **Settings** → **Extensions** (newer versions: **Settings** → **Desktop app**,
+   then **Manage** next to Extensions) → **Advanced settings** → section **Extension Developer** →
+   **Install Extension…**
+2. Choose `ElegooSlicer-AI.mcpb` and confirm with **Install**. Double-clicking the file may open the
+   same dialog, depending on the Claude Desktop version.
+3. To update, install the newer `.mcpb` the same way: it replaces the installed version (same
+   extension id, `local.mcpb.il25-code.elegooslicer-ai`). Extensions installed from a file do not
+   update by themselves.
+
+**Turn it off or on:** **Settings** → **Extensions**, click **ElegooSlicer AI** and use its switch.
+Off, Claude does not see the slicer's tools; nothing changes in the slicer. **Uninstall** is on the
+same page.
+
+**Only once:** if you added the slicer by hand before (an `"elegooslicer-ai"` entry under `mcpServers` in Claude
+Desktop's config, **Settings** → **Developer** → **Edit Config**), remove that entry and restart Claude Desktop, or the tools are loaded twice.
 
 There is nothing to fill in: the extension finds the running slicer by itself. Every Claude account
 you use in Claude Desktop gets the same instructions from the server (check the connection first,
-how the Yes dialogs work, the slicing knowledge base), so nothing depends on chat memory.
+how the Yes dialogs work, the slicing knowledge base), so nothing depends on chat memory. If it does
+not connect, Claude Desktop's `mcp.log` and `mcp-server-ElegooSlicer AI.log` (in its logs folder)
+say why.
 
 > **Why not "Add custom connector" with a URL?** Connectors added by URL in Claude Desktop and
 > claude.ai are called from Anthropic's servers, so they need a public HTTPS address. The slicer

@@ -6,7 +6,7 @@
 #   --deps          rebuild the dependencies even if deps/build/ElegooSlicer_dep exists
 #   --no-configure  skip the app's CMake configure (rebuild only)
 # RAM: MP = compiler processes per project (cl /MP), JOBS = projects built at once (MSBuild -m).
-# The defaults MP=4 JOBS=1 stay under 24 GB; with less RAM use e.g. MP=2 scripts/build_windows.sh
+# The defaults MP=4 JOBS=1 peaked at about 14 GB (8 cores); with less RAM use e.g. MP=2 scripts/build_windows.sh
 set -euo pipefail
 MP=${MP:-4}
 JOBS=${JOBS:-1}

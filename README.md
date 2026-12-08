@@ -101,9 +101,11 @@ More: [user guide](docs/guide/README.md), [what the installer does](docs/guide/i
 | [Node.js](https://nodejs.org) | `npx` runs the official `mcpb` packer for the Claude Desktop extension |
 | [Python 3](https://www.python.org) | `scripts/check_upstream_hooks.py`; Pillow only if you remake the icons |
 
-Measured on the PC this was built on (8 cores, 32 GB RAM): DEPS_TIME_DISK; APP_TIME_DISK. The script
-caps the build at 4 compiler processes and one project at a time, which stays under 24 GB of RAM
-(RAM_PEAK); with less RAM run `MP=2 scripts/build_windows.sh`.
+Measured on the PC this was built on (Ryzen 7 3700X, 8 cores, 32 GB RAM): the dependencies take about
+1.5 hours the first time and 11 GB in `depsuild`; the app with its tests about 40 minutes and 12 GB in
+`build`; the adapter 4 GB in `toolsislicer-mcp	arget`. Plan for 30 GB of free disk. The script caps
+the build at 4 compiler processes and one project at a time: the build peaked at about 14 GB of RAM.
+With less RAM run `MP=2 scripts/build_windows.sh`.
 
 ### Build, test, package
 

@@ -162,7 +162,7 @@ cd ../tools/aislicer-mcp && cargo test && cargo clippy --all-targets   # never c
 PowerShell, repo root:
 
 ```powershell
-scripts\package_windows.ps1    # .mo files, adapter + .mcpb, clean build\pkg, installer; prints SHA-256
+powershell -ExecutionPolicy Bypass -File scripts\package_windows.ps1   # .mo files, adapter + .mcpb, clean build\pkg, installer; prints SHA-256
 ```
 
 It writes `build\ElegooSlicer_AI_Windows_Installer_V<version>.exe` and `build\connector\ElegooSlicer-AI.mcpb`.

@@ -2,18 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Builds ElegooSlicer AI (Release, x64) with its tests: the dependencies the first time, the printer web
 # pages if missing, then the app. Run from Git Bash; output in deps/build and build.
-# Usage: scripts/build_windows.sh [--deps] [--no-configure]
+# Usage: scripts/build_windows.sh [--deps] [--fresh | --no-configure]
 #   --deps          rebuild the dependencies even if deps/build/ElegooSlicer_dep exists
+#   --fresh         configure the app from scratch (cmake --fresh: new CMakeCache.txt and CMakeFiles)
 #   --no-configure  skip the app's CMake configure (rebuild only)
 # RAM: MP = compiler processes per project (cl /MP), JOBS = projects built at once (MSBuild -m).
 # The defaults MP=4 JOBS=1 stay under 24 GB; with less RAM use e.g. MP=2 scripts/build_windows.sh
 set -euo pipefail
 MP=${MP:-4}
 JOBS=${JOBS:-1}
-DEPS_AGAIN=0 CONFIGURE=1
+DEPS_AGAIN=0 CONFIGURE=1 FRESH=
 for a in "$@"; do
   case $a in
     --deps) DEPS_AGAIN=1 ;;
+    --fresh) FRESH=--fresh ;;
     --no-configure) CONFIGURE=0 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
@@ -46,7 +48,7 @@ fi
 
 mkdir -p build && cd build
 if [ $CONFIGURE = 1 ]; then
-  cmake .. -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON \
+  cmake .. $FRESH -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON \
     -DCMAKE_PREFIX_PATH="$DEPS/usr/local" -DCMAKE_INSTALL_PREFIX=./ElegooSlicer \
     -DELEGOO_INTERNAL_TESTING=0 -DBBL_RELEASE_TO_PUBLIC=1 -DELEGOO_ENABLE_DEBUG_OUTPUT=0
 fi

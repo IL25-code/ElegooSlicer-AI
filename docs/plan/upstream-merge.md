@@ -2,7 +2,7 @@
 
 How to bring a new official ElegooSlicer release (1.5.4, 1.6, ...) into ElegooSlicer AI. Our changes to
 Elegoo's files are listed in [upstream-hooks.md](upstream-hooks.md); everything else of ours is in new
-files that a merge does not touch. Run the steps in `C:\dev\esai` with Git Bash unless a step says
+files that a merge does not touch. Run the steps in the repository root with Git Bash unless a step says
 PowerShell or cmd. `<old>` is the Elegoo commit we are on now (see the top of upstream-hooks.md),
 `<tag>` the release to merge, e.g. `elegoo-gh/tags/v1.5.4.2`.
 
@@ -134,14 +134,13 @@ git commit                                  # merge commit: "Merge ElegooSlicer 
 ```
 
 - **Dependencies**: `git diff --stat <old> <tag> -- deps deps_src`. If Elegoo changed `deps/`,
-  rebuild them first with `C:\dev\logs\esai-deps.sh` (long; Strawberry perl first on PATH for OpenSSL).
-- **Printer web pages** (`resources\plugins\elegoolink\web`, git-ignored): `scripts/download_web_dep.*`
-  are Elegoo's files and the merge brings their release tag (20260625 today). If it changed, run
-  `scripts\download_web_dep.bat` from the repo root (cmd). The owner decided to ship the public pages;
-  `scripts\use_official_web_pages.ps1` (copying the newer, unlicensed pages of an installed official
-  ElegooSlicer) stays opt-in. Newest public release:
+  rebuild them with `scripts/build_windows.sh --deps` (long; it puts Strawberry Perl first on PATH for OpenSSL).
+- **Printer web pages** (`resources\plugins\elegoolink\web`, git-ignored): `scripts/download_web_dep.bat`
+  is Elegoo's file and the merge brings their release tag (20260625 today). If it changed, run
+  `scripts\download_web_dep.bat` from the repo root (cmd). The owner decided to ship the public pages.
+  Newest public release:
   `curl -s https://api.github.com/repos/ELEGOO-3D/elegoo-fdm-web/releases/latest | grep tag_name`. If
-  it is newer than the scripts' tag, ask the owner; changing the scripts makes them hooked files
+  it is newer than the script's tag, ask the owner; changing the script makes it a hooked file
   (row + marker).
 - **Profiles**: Elegoo's vendor profiles (`resources/profiles`) come with the merge. Nothing to copy.
 - **Translations**: `scripts\run_gettext.bat` (cmd, repo root, without `--full`) compiles Elegoo's
@@ -149,11 +148,11 @@ git commit                                  # merge commit: "Merge ElegooSlicer 
 
 ## 8. Build and test
 
-Close ElegooSlicer AI if it runs from `C:\dev\esai` (wait for it, never kill it; the official
+Close ElegooSlicer AI if it runs from this build (wait for it, never kill it; the official
 ElegooSlicer may run). One build at a time (RAM).
 
 ```bash
-bash /c/dev/logs/esai-build.sh > /c/dev/logs/upstream-build.log 2>&1   # configure + build, Release
+scripts/build_windows.sh > build/build.log 2>&1   # configure + build, Release; MP=4 JOBS=1 (RAM)
 cd build && ctest -C Release -L AISlicer      # VS BuildTools ctest, not Strawberry's; 92 tests today
 cd ../tools/aislicer-mcp && cargo test && cargo clippy --all-targets   # never cargo fmt
 ```
@@ -163,29 +162,21 @@ cd ../tools/aislicer-mcp && cargo test && cargo clippy --all-targets   # never c
 PowerShell, repo root:
 
 ```powershell
-tools\connector\pack.ps1                       # release adapter + build\connector\ElegooSlicer-AI.mcpb
-cmake --install build --config Release --prefix build\pkg
+scripts\package_windows.ps1    # .mo files, adapter + .mcpb, clean build\pkg, installer; prints SHA-256
 ```
 
-Live check from the install tree with its own data folder (never the real `%APPDATA%\ElegooSlicerAI`):
+It writes `build\ElegooSlicer_AI_Windows_Installer_V<version>.exe` and `build\connector\ElegooSlicer-AI.mcpb`.
+Never run the installer yourself. Live check from the install tree with its own data folder (never the
+real `%APPDATA%\ElegooSlicerAI`), MCP on through the environment:
 
 ```powershell
-$env:AISLICER_MCP = '1'; build\pkg\elegoo-ai-slicer.exe --datadir C:\dev\esai-data
-python C:\dev\logs\p4_mcp_client.py build\pkg\aislicer-mcp.exe C:\dev\esai-data\aislicer\mcp_token
+$env:AISLICER_MCP = '1'; build\pkg\elegoo-ai-slicer.exe --datadir $env:TEMP\esai-data
+npx @modelcontextprotocol/inspector --cli build\pkg\aislicer-mcp.exe -e AISLICER_TOKEN_FILE=$env:TEMP\esai-data\aislicer\mcp_token --method tools/call --tool-name aislicer_status
 ```
 
 Check: `aislicer_status` reachable and the tool count as before; import a model, slice, export G-code;
 `render_model` and `render_preview` images show the bed and the model (CanvasCapture); a non-English
 language loads; the Device tab shows the printer pages. Close the app afterwards.
-
-Installer (Git Bash; the repo's makensis 3.08, it has nsProcess):
-
-```bash
-MSYS_NO_PATHCONV=1 tools/NSIS/makensis.exe /V4 /DPRODUCT_VERSION=<version> \
-  /DINSTALL_PATH='C:\dev\esai\build\pkg' package.nsi > /c/dev/logs/upstream-nsis.log
-```
-
-It writes `build\ElegooSlicer_AI_Windows_Installer_V<version>.exe`. Never run it yourself.
 
 ## 10. Versions
 

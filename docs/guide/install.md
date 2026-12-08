@@ -71,7 +71,6 @@ that folder by hand to remove them). The official ElegooSlicer is not affected.
 
 The installer ships the Elegoo printer web pages from the newest public release of
 [elegoo-fdm-web](https://github.com/elegooofficial/elegoo-fdm-web/releases) (20260625), fetched by
-`scripts/download_web_dep.*`. The official ElegooSlicer can carry newer ones (2026-07-24 in 1.5.3).
-Elegoo publishes these pages without a license, so they are never committed here. To build an
-installer with the newer pages from your own official install, run
-`scripts\use_official_web_pages.ps1 -To build\pkg` after `cmake --install` and before makensis.
+`scripts\download_web_dep.bat` (`scripts/build_windows.sh` runs it when they are missing). The official
+ElegooSlicer can carry newer ones. Elegoo publishes these pages without a license, so they are never
+committed here.

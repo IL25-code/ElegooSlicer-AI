@@ -70,7 +70,7 @@ that folder by hand to remove them). The official ElegooSlicer is not affected.
 ## Printer pages (Elegoo printer tab)
 
 The installer ships the Elegoo printer web pages from the newest public release of
-[elegoo-fdm-web](https://github.com/elegooofficial/elegoo-fdm-web/releases) (20260625), fetched by
+[elegoo-fdm-web](https://github.com/ELEGOO-3D/elegoo-fdm-web/releases) (20260625), fetched by
 `scripts\download_web_dep.bat` (`scripts/build_windows.sh` runs it when they are missing). The official
 ElegooSlicer can carry newer ones. Elegoo publishes these pages without a license, so they are never
 committed here.

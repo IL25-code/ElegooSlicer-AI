@@ -26,6 +26,7 @@ marker left (or fewer than at `--ref`, or conflict markers), or `GLCanvas3D::ren
 
 | File | Change | Why |
 |---|---|---|
+| `README.md` | replaced by ours: what ElegooSlicer AI is, install, build from source, credits; first line is an `AISlicer` comment | Our repository's front page; Elegoo's own README is at ELEGOO-3D/ElegooSlicer |
 | `version.inc` | `SLIC3R_APP_NAME`, `SLIC3R_APP_KEY` = `ElegooSlicerAI` | App name, data directory `%APPDATA%\ElegooSlicerAI`, next to the official app's |
 | `src/libslic3r/libslic3r.h` | `SLIC3R_APP_FULL_NAME`, `GCODEVIEWER_APP_NAME`, `GCODEVIEWER_APP_KEY` | Window titles, G-code viewer key |
 | `src/libslic3r/utils.cpp` | `header_slic3r_generated()` stays `ElegooSlicer <version>` | Elegoo printers and ElegooSlicer recognise the G-code |

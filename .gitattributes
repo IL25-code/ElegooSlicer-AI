@@ -1,2 +1,4 @@
 # Set the default behavior, in case people don't have core.autocrlf set.
 * text=auto
+# AISlicer: shell scripts keep LF, so Git Bash runs them on a CRLF checkout
+*.sh text eol=lf

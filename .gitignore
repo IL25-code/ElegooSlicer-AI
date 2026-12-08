@@ -40,7 +40,6 @@ src/ElegooSlicer-doc/
 *.no-debug.yml
 resources/profiles/user/default
 CMakePresets.json
-!doc/vscode_settings/CMakePresets.json
 compile_commands.json
 *.env
 *.code-workspace
@@ -59,7 +58,7 @@ src/zlib/
 scripts/__pycache__/
 /CLAUDE.md
 slicer_online/
-docs/
+# AISlicer: docs/ is tracked (user guide, merge notes), not ignored
 test.js
 /.cache/
 .clangd

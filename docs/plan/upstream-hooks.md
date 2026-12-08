@@ -4,7 +4,7 @@ Every change ElegooSlicer AI makes to files that come from the official ElegooSl
 (`2d507e39a9`, ELEGOO-3D/ElegooSlicer `main`: tag `v1.5.3.5` plus one ADMesh fix; an OrcaSlicer 2.4.2 fork). The MCP server was ported
 from AISlicer (OrcaSlicer 2.6, ElegooSlicerAI `2a164fbcd1`). Everything else lives in new files
 (`src/aislicer/`, `tests/aislicer/`, `tools/aislicer-mcp/`, `tools/connector/`, `docs/plan/`,
-`docs/guide/`, `scripts/use_official_web_pages.ps1`, `scripts/check_upstream_hooks.py`, `resources/images/ElegooSlicerAI*`,
+`docs/guide/`, `scripts/build_windows.sh`, `scripts/package_windows.ps1`, `scripts/check_upstream_hooks.py`, `resources/images/ElegooSlicerAI*`,
 `resources/web/image/ElegooSlicerAI_logo.png`).
 When merging a new ElegooSlicer release, these are the only places that can conflict; each change carries
 an `AISlicer` comment (`// AISlicer`, `# AISlicer`, `; AISlicer`, `REM AISlicer`) on or next to it
@@ -40,10 +40,9 @@ marker left (or fewer than at `--ref`, or conflict markers), or `GLCanvas3D::ren
 | `src/dev-utils/platform/msw/ElegooSlicer.rc.in`, `src/slic3r/Utils/Process.cpp` | `elegoo-ai-slicer.exe` (`OriginalFilename`, the exe a new instance starts) | Same |
 | `src/dev-utils/platform/msw/ElegooSlicer.rc.in`, `package.nsi` | exe icon, installer and uninstaller icons (`MUI_ICON`, `MUI_UNICON`) and the shortcuts' icon: `resources/images/ElegooSlicerAI.ico` | The owner's logo (master `resources/images/ElegooSlicerAI.png`, 1024 px; also the `.mcpb` icon `tools/connector/icon.png`, 512 px). The window and taskbar icon come from the exe |
 | `src/slic3r/GUI/GUI_App.cpp`, `src/slic3r/GUI/AboutDialog.cpp`, `src/slic3r/GUI/MsgDialog.cpp`, `src/slic3r/GUI/UpdateDialogs.cpp`, `src/slic3r/GUI/ReleaseNote.cpp`, `resources/web/guide/1/index.html`, `CMakeLists.txt` | in-app logos: splash `ElegooSlicerAI_splash(_dark).png` (`load_png` instead of `load_svg`); About picture `ElegooSlicerAI_about.png` and the version labels' background `wxColour(4,11,39)` (its navy); Portions-copyright window icon `ElegooSlicerAI.ico`; message, config-update, release-note and update dialogs `ElegooSlicerAI_192px.png`; error dialog `ElegooSlicerAI_192px_grayscale.png`; first-run setup page `resources/web/image/ElegooSlicerAI_logo.png`; `CPACK_PACKAGE_ICON` `ElegooSlicerAI.ico` | The owner's logo everywhere on Windows (made from the master with Pillow, text in Segoe UI Bold). Not changed: code that is never called (`ConfigWizard`, `SysInfoDialog`, `AboutDialogLogo`, `TroubleshootDialog`, `web/homepage`), Bambu-printer dialogs (`AmsMappingPopup.cpp` and others), Mac/Linux icons, Elegoo's printer web pages |
-| `build_release_windows.bat`, `.github/workflows/build_elegoo.yml` | installer file name; the (commented) signing step's exe name | Same |
 | `CMakeLists.txt` | installs `aislicer-mcp.exe` and `ElegooSlicer-AI.mcpb` (OPTIONAL) | The installer ships the MCP adapter and the Claude Desktop extension |
 | `CMakeLists.txt` | CPack exe name `elegoo-ai-slicer` (`CPACK_NSIS_INSTALLED_ICON_NAME`, `CPACK_PACKAGE_EXECUTABLES`, `CPACK_CREATE_DESKTOP_LINKS`) | Same as the exe name; the release installer is `package.nsi`, not CPack |
-| `.gitignore` | one block: token files, `/tools/aislicer-mcp/target/` | Secrets never committed (`.env` was ignored already) |
+| `.gitignore` | one block: token files, `/tools/aislicer-mcp/target/`; `docs/` no longer ignored (and the `doc/` exception gone) | Secrets never committed (`.env` was ignored already); our docs are tracked |
 
 ## MCP core
 
@@ -75,7 +74,7 @@ its own cloud and printer code), `tests/slic3rutils/test_plugin_audit.cpp` (not 
 These upstream behaviours are used as they are:
 
 - **Dialogs**: one `wxModalDialogHook` (`src/aislicer/AutomationScope.cpp`) answers modal dialogs
-  while an agent call or job runs ([spike](spikes/modal-dialog-hook.md)).
+  while an agent call or job runs.
 - **Slicing**: `slice.start` sends the Slice button's own event (`EVT_GLTOOLBAR_SLICE_PLATE`, or
   `EVT_GLTOOLBAR_SLICE_ALL` for all plates) to the Plater, so `on_action_slice_plate` and
   `on_action_slice_all` run unchanged; a slice of all plates ends when
@@ -142,3 +141,31 @@ These upstream behaviours are used as they are:
   line (`PrintConfig.cpp`) logged before any secret is known.
 - **Change notifications**: a `wxTimer` in the EventHub compares the undo stack and the preset
   selection with the last look (02 §9).
+
+## Deleted upstream files
+
+Upstream files the Windows build and installer do not use, deleted for the first release (owner's
+choice, 2026-12-08: a merge that changes one of them shows a modify/delete conflict; keep the
+deletion). The check script accepts these deletions and fails if one comes back. A path ending in `/`
+is a folder. Builds use `scripts/build_windows.sh` and `scripts/package_windows.ps1` instead of Elegoo's
+scripts. Nothing under `src/`, `deps/`, `deps_src/`, `cmake/`, `resources/` or `localization/` is deleted.
+
+| Path | Why |
+|---|---|
+| `.github/` | Elegoo/Orca CI, bots and issue forms: macOS/Linux builds, scripts deleted here, secrets this repo does not have, Elegoo's issue links; `dependabot.yml` |
+| `build_release_windows.bat`, `scripts/get_windows_sdk.bat`, `scripts/upload_sentry_pdbs.py`, `tools/7z.exe` | Elegoo's Windows build (signing, Sentry upload, deps zip); replaced by our two scripts |
+| `build_release.bat`, `build_release_vs.bat`, `build_release_vs2022.bat` | Older OrcaSlicer Windows build scripts |
+| `build_linux.sh`, `build_flatpak.sh`, `build_release_macos.sh`, `pack_macos.sh` | Linux and macOS builds |
+| `scripts/linux.d/`, `scripts/flatpak/`, `scripts/build_flatpak_with_docker.sh`, `scripts/appimage_lib_policy.sh`, `scripts/check_appimage_libs.sh`, `scripts/disable_validation.entitlements` | Linux (AppImage, Flatpak) and macOS packaging |
+| `scripts/msix/` | Microsoft Store package of OrcaSlicer |
+| `scripts/Dockerfile`, `scripts/DockerBuild.sh`, `scripts/DockerRun.sh`, `scripts/.dockerignore`, `.dockerignore`, `.devcontainer/` | Linux containers |
+| `scripts/run_gettext.sh`, `scripts/download_web_dep.sh`, `scripts/retry.sh`, `scripts/run_unit_tests.sh` | Linux twins of the `.bat` files we keep, Linux CI helpers |
+| `scripts/auto-close-duplicates.ts`, `scripts/backfill-duplicate-comments.ts` | GitHub issue bots |
+| `scripts/ai_fill_po_translations.py`, `scripts/export_i18n_to_excel.py`, `scripts/sync_translations.py`, `localazy.json` | Elegoo's translation workflow (Localazy, Excel, machine translation); the `.po` files come with Elegoo's releases |
+| `scripts/elegoo_merge_orca_profile.py`, `scripts/format_profiles_json.py`, `scripts/generate_presets_vendors.py`, `scripts/optimize_cover_images.py`, `scripts/orca_extra_profile_check.py`, `scripts/orca_filament_lib.py`, `scripts/pack_profiles.sh`, `scripts/update_profiles_version.py` | Profile maintenance and CI checks; the profiles come unchanged with Elegoo's releases (`scripts/assign_vendor_setting_ids.py` stays: `Preset.hpp` must match it) |
+| `scripts/test_moonraker_lane_data.py` | OrcaSlicer developer test against a Moonraker printer |
+| `scripts/setup_clangd_config.py`, `scripts/setup_rules.py`, `generate_clangd_config.bat`, `.cursorignore`, `.idea/`, `.doxygen` | Editor and API-doc setup |
+| `doc/`, `SoftFever_doc/`, `README.zh-cn.md`, `tests/CLAUDE.md` | OrcaSlicer/Elegoo developer docs and README images; `README.md` is ours |
+| `sandboxes/` | Developer experiments, only built with `SLIC3R_BUILD_SANDBOXES=ON` (default `OFF`, do not turn it on) |
+| `Build.PL`, `lib/` | Old Slic3r Perl build |
+| `.gitmodules` | Empty, no submodules |

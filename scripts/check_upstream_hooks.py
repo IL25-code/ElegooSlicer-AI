@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 # AISlicer: checks our hooks in upstream ElegooSlicer files (docs/plan/upstream-hooks.md) after a merge.
-# Fails when an upstream file we changed is not in the hooks list, a listed file lost its AISlicer marker
+# Fails when an upstream file we changed is not in the hooks list (deleted files: its "Deleted upstream files"
+# table, where a path ending in / covers a folder), a listed file lost its AISlicer marker
 # (or has fewer markers than at --ref, or a conflict marker), or GLCanvas3D::render() no longer matches the
 # version src/aislicer/render/CanvasCapture.cpp was synced with. See docs/plan/upstream-merge.md.
 # Usage: python scripts/check_upstream_hooks.py [--base REV] [--upstream REF] [--ref REV] | --self-test
@@ -9,6 +10,7 @@ import argparse, difflib, hashlib, os, re, subprocess, sys
 
 OURS = ['docs', 'src/aislicer', 'tests/aislicer', 'tools/aislicer-mcp', 'tools/connector']
 HOOKS_DOC = 'docs/plan/upstream-hooks.md'
+DELETED_HEADING = '## Deleted upstream files'
 CANVAS_CPP = 'src/slic3r/GUI/GLCanvas3D.cpp'
 CAPTURE_CPP = 'src/aislicer/render/CanvasCapture.cpp'
 RENDER_SIG = 'void GLCanvas3D::render(bool only_init)'
@@ -25,6 +27,16 @@ def git(*args, check=True):
 def doc_paths(doc_text):
     """Backticked tokens in the table rows of the hooks list."""
     return {t for line in doc_text.splitlines() if line.startswith('|') for t in re.findall(r'`([^`\s]+)`', line)}
+
+
+def deleted_paths(doc_text):
+    """Backticked paths in the first column of the table rows (the deleted-files table)."""
+    return {t for line in doc_text.splitlines() if line.startswith('|')
+            for t in re.findall(r'`([^`\s]+)`', line.split('|')[1])}
+
+
+def is_listed_deletion(path, deleted):
+    return any(path == d or (d.endswith('/') and path.startswith(d)) for d in deleted)
 
 
 def function_body(src, signature):
@@ -58,6 +70,10 @@ def self_test():
     assert body_hash(body) != body_hash(body.replace('b()', 'c()'))
     doc = '| `version.inc`, `src/a.cpp` | `x()` |\nnot a row `b.cpp`\n'
     assert doc_paths(doc) == {'version.inc', 'src/a.cpp', 'x()'}
+    dels = deleted_paths('| Path | Why |\n|---|---|\n| `sandboxes/`, `Build.PL` | uses `x.cpp` |\n')
+    assert dels == {'sandboxes/', 'Build.PL'}
+    assert is_listed_deletion('sandboxes/a/b.cpp', dels) and is_listed_deletion('Build.PL', dels)
+    assert not is_listed_deletion('sandboxes.txt', dels) and not is_listed_deletion('x.cpp', dels)
     assert markers(b'// AISlicer: x\n# aislicer') == 2
     assert SYNC_RE.search(b'// GLCanvas3D::render() body hash: 0123456789ab').group(1) == b'0123456789ab'
     print('self-test passed')
@@ -83,13 +99,19 @@ def main():
     print(f'base {base}, ref {a.ref}')
 
     fails = []
-    doc = doc_paths(open(HOOKS_DOC, encoding='utf-8').read())
+    hooks_text, _, deleted_text = open(HOOKS_DOC, encoding='utf-8').read().partition(DELETED_HEADING)
+    doc, deleted = doc_paths(hooks_text), deleted_paths(deleted_text)
     in_base = set(git('ls-tree', '-r', '--name-only', base).decode().splitlines())
     excludes = [f':!{d}' for d in OURS]
-    changed = git('diff', '--name-only', '--no-renames', '--diff-filter=MDT', base, '--', '.', *excludes).decode().split()
+    changed = git('diff', '--name-only', '--no-renames', '--diff-filter=MDT', base, '--', '.', *excludes).decode().splitlines()
     for f in changed:
-        if f not in doc:
+        if f not in doc and not (not os.path.exists(f) and is_listed_deletion(f, deleted)):
             fails.append(f'{f}: changed since {base} but not in {HOOKS_DOC}')
+    for d in sorted(deleted):
+        if not any(is_listed_deletion(f, {d}) for f in in_base):
+            fails.append(f'{d}: listed as deleted but not an upstream file at {base}')
+        elif os.path.exists(d.rstrip('/')):
+            fails.append(f'{d}: listed as deleted but present (did a merge bring it back?)')
 
     listed = sorted(p for p in doc if p in in_base or os.path.isfile(p))
     for f in listed:
@@ -106,7 +128,8 @@ def main():
             fails.append(f'{f}: {markers(data)} AISlicer markers, {markers(before)} at {a.ref}')
         if re.search(rb'^(<<<<<<<|>>>>>>>) ', data, re.M):
             fails.append(f'{f}: conflict markers')
-    print(f'{len(changed)} upstream files changed since {base}, {len(listed)} files in {HOOKS_DOC}')
+    print(f'{len(changed)} upstream files changed since {base}, {len(listed)} files in {HOOKS_DOC}, '
+          f'{len(deleted)} deleted paths listed')
 
     # CanvasCapture repeats the scene passes of GLCanvas3D::render(): a changed render() needs a look.
     now = function_body(open(CANVAS_CPP, encoding='utf-8', errors='replace').read(), RENDER_SIG)

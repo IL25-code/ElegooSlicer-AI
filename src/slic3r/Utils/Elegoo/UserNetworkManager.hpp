@@ -4,6 +4,7 @@
 #include "Singleton.hpp"
 #include "PrinterNetwork.hpp"
 #include "libslic3r/PrinterNetworkInfo.hpp"
+#include "aislicer/SessionHandover.hpp"
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -30,6 +31,8 @@ public:
     PrinterNetworkResult<bool> login(const UserNetworkInfo& userInfo);
     // for frontend click avatar, check user need re-login
     PrinterNetworkResult<bool> checkUserNeedReLogin();
+    // AISlicer: the user is back at this PC, reconnect if another PC took the session
+    void reclaimSession();
     // for frontend refresh token
     UserNetworkInfo refreshToken(const UserNetworkInfo& userInfo);
     // for frontend
@@ -73,7 +76,8 @@ private:
     mutable std::recursive_mutex mUserMutex;
     UserNetworkInfo mUserInfo;
     std::shared_ptr<IUserNetwork> mUserNetwork;
-    
+    AISlicer::SessionHandover mSessionHandover;
+
     std::timed_mutex mMonitorMutex;
     std::atomic<bool> mRunning{false};
     std::thread mMonitorThread;

@@ -348,6 +348,10 @@ void OnlineModelsHomepageView::setupIPCHandlers()
 
     mIpc->onRequest("report.notLogged", [this](const IPCRequest& request) {
         UserNetworkInfo userNetworkInfo = UserNetworkManager::getInstance()->getUserInfo();
+        // AISlicer: the page may send this with nobody at the PC, so it must not take the session back
+        // from another PC (checkUserNeedReLogin does)
+        if (userNetworkInfo.loginStatus == LOGIN_STATUS_OFFLINE)
+            return IPCResult::error(userNetworkInfo.loginErrorMessage);
         auto result = UserNetworkManager::getInstance()->checkUserNeedReLogin();
         if(result.isSuccess()) {
             bool needReLogin = result.data.value();

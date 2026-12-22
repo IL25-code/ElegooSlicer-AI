@@ -72,6 +72,14 @@ marker left (or fewer than at `--ref`, or conflict markers), or `GLCanvas3D::ren
 Not ported from AISlicer: the Elegoo account (M7) hooks and `src/aislicer/elegoo/` (ElegooSlicer has
 its own cloud and printer code), `tests/slic3rutils/test_plugin_audit.cpp` (not in ElegooSlicer).
 
+## Elegoo account
+
+| File | Change | Why |
+|---|---|---|
+| `src/slic3r/Utils/Elegoo/UserNetworkManager.hpp`, `src/slic3r/Utils/Elegoo/UserNetworkManager.cpp` | the "logged in elsewhere" handler keeps the login (status offline, own message) instead of marking the token invalid; `reclaimSession()` reconnects when the user is back; the monitor, token refresh and status updates wait while another PC has the session (state in `src/aislicer/SessionHandover.hpp`) | Elegoo's cloud allows one live session per account, so upstream logs a PC out whenever the account signs in on another one |
+| `src/slic3r/GUI/MainFrame.cpp` | `wxEVT_ACTIVATE` calls `reclaimSession()` | The PC in use is the one that gets the session |
+| `src/slic3r/GUI/Elegoo/HomepageView.cpp` | `report.notLogged` returns the offline message without calling `checkUserNeedReLogin()`, which would take the session back | The Online Models page may send it with nobody at the PC, and two PCs would take the session from each other in turn |
+
 ## Reached without a hook
 
 These upstream behaviours are used as they are:

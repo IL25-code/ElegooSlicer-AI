@@ -25,6 +25,7 @@ add_library(aislicer_core STATIC
     RpcServer.hpp
     Schema.cpp
     Schema.hpp
+    SessionHandover.hpp
     SliceCompare.cpp
     SliceCompare.hpp
     SettingsSchema.cpp

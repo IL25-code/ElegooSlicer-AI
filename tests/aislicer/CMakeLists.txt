@@ -9,6 +9,7 @@ add_executable(${_TEST_NAME}_tests
     test_prompt_policy.cpp
     test_rpc_server.cpp
     test_schema.cpp
+    test_session_handover.cpp
     test_settings_schema.cpp
     test_slice_compare.cpp
 )

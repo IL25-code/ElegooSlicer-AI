@@ -6,6 +6,7 @@
 #include "UserDataStorage.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/MainFrame.hpp"
+#include "slic3r/GUI/I18N.hpp"
 #include "libslic3r/Utils.hpp"
 #include <boost/log/trivial.hpp>
 #include <boost/format.hpp>
@@ -54,13 +55,18 @@ void UserNetworkManager::init()
 
     mLoggedInElsewhereHandlerId = UserNetworkEvent::getInstance()->loggedInElsewhereChanged.connect(
         [this](const UserLoggedInElsewhereEvent&) {
-            // Hold the lock across snapshot + invalidate so an in-flight token refresh
-            // cannot commit in between and cause the kick to be rejected as stale.
             std::lock_guard<std::recursive_mutex> lock(mUserMutex);
             BOOST_LOG_TRIVIAL(warning) << "UserNetworkManager: loggedInElsewhereChanged event received, user id: " << mUserInfo.userId;
-            const UserNetworkInfo snapshot = mUserInfo;
-            updateUserInfoLoginStatus(snapshot, LOGIN_STATUS_OFFLINE_INVALID_TOKEN);
             mUserNetwork = nullptr;
+            // AISlicer: upstream marks the token invalid here, which logs this PC out. Keep the login and
+            // wait for the user to come back (reclaimSession).
+            if (needReLogin(mUserInfo))
+                return;
+            mSessionHandover.taken();
+            mUserInfo.loginStatus       = LOGIN_STATUS_OFFLINE;
+            mUserInfo.loginErrorMessage = getLoginErrorMessage(mUserInfo);
+            notifyUserInfoUpdated();
+            saveUserInfo(mUserInfo);
         });
     mOnlineStatusChangedHandlerId = UserNetworkEvent::getInstance()->onlineStatusChanged.connect(
         [this](const UserOnlineStatusChangedEvent& event) {
@@ -110,6 +116,7 @@ void UserNetworkManager::uninit()
         std::lock_guard<std::recursive_mutex> userLock(mUserMutex);
         mUserInfo    = UserNetworkInfo();
         mUserNetwork = nullptr;
+        mSessionHandover.reset();
         mIsInitialized.store(false, std::memory_order_release);
     }
     BOOST_LOG_TRIVIAL(info) << "UserNetworkManager::uninit: complete";
@@ -400,6 +407,7 @@ PrinterNetworkResult<bool> UserNetworkManager::logout()
     << ", loginStatus=" << mUserInfo.loginStatus;  
 
     mUserInfo = UserNetworkInfo();
+    mSessionHandover.reset();
     saveUserInfo(mUserInfo);
     notifyUserInfoUpdated();
     if (mUserNetwork) {
@@ -427,6 +435,7 @@ PrinterNetworkResult<bool> UserNetworkManager::login(const UserNetworkInfo& user
     std::lock_guard<std::recursive_mutex> lock(mUserMutex);
     mUserInfo             = userInfo;
     mUserInfo.loginStatus = LOGIN_STATUS_LOGIN_SUCCESS;
+    mSessionHandover.reset();
 
     saveUserInfo(mUserInfo);
     notifyUserInfoUpdated();
@@ -447,9 +456,15 @@ void UserNetworkManager::setNetwork(std::shared_ptr<IUserNetwork> network)
     std::lock_guard<std::recursive_mutex> lock(mUserMutex);
     mUserNetwork = network;
 }
-bool UserNetworkManager::updateUserInfo(const UserNetworkInfo& userInfo)
+bool UserNetworkManager::updateUserInfo(const UserNetworkInfo& newUserInfo)
 {
     std::lock_guard<std::recursive_mutex> lock(mUserMutex);
+    UserNetworkInfo                       userInfo = newUserInfo;
+    // AISlicer: another PC took the session while this update was in flight. Keep its data (a refreshed
+    // token must not be lost), but not its status, and tell the caller not to attach its network.
+    const bool sessionHeld = mSessionHandover.held();
+    if (!sessionHeld)
+        userInfo.loginStatus = mUserInfo.loginStatus;
     // if the user id is the same, update the user info
     if (mUserInfo.userId == userInfo.userId) {
         // Terminal status (invalid token/user) can only be left via login(); reject in-flight updates.
@@ -490,7 +505,7 @@ bool UserNetworkManager::updateUserInfo(const UserNetworkInfo& userInfo)
             notifyUserInfoUpdated();
         }
         saveUserInfo(mUserInfo);
-        return true;
+        return sessionHeld;
     }
     // user id is different
     BOOST_LOG_TRIVIAL(warning) << __FUNCTION__
@@ -517,6 +532,9 @@ bool UserNetworkManager::updateUserInfoLoginStatus(const UserNetworkInfo& userIn
                                           mUserInfo.userId % mUserInfo.loginStatus;
         return false;
     }
+    // AISlicer: a late result from the session another PC took says nothing about this login.
+    if (!mSessionHandover.held())
+        return false;
     if (mUserInfo.token != userInfo.token) {
         BOOST_LOG_TRIVIAL(warning)
             << __FUNCTION__
@@ -578,6 +596,7 @@ PrinterNetworkResult<bool> UserNetworkManager::checkUserNeedReLogin()
     }
 
     CHECK_INITIALIZED(false);
+    reclaimSession(); // AISlicer: the user clicked the account
     UserNetworkInfo currentUserInfo = getUserInfo();
     if (needReLogin(currentUserInfo)) {
         // need re-login
@@ -590,6 +609,22 @@ PrinterNetworkResult<bool> UserNetworkManager::checkUserNeedReLogin()
     // don't need to re-login
     return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::SUCCESS, false);
 }
+
+// AISlicer: the monitor thread reconnects, which ends the session on the other PC.
+void UserNetworkManager::reclaimSession()
+{
+    // Runs on every activation of the main window: no lock unless there is something to take back.
+    if (!mSessionHandover.taken_elsewhere())
+        return;
+    std::lock_guard<std::recursive_mutex> lock(mUserMutex);
+    if (!mSessionHandover.take_back())
+        return;
+    BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": user is back, reconnect, user id: " << mUserInfo.userId;
+    mUserInfo.loginStatus       = LOGIN_STATUS_NOT_LOGIN;
+    mUserInfo.loginErrorMessage = getLoginErrorMessage(mUserInfo);
+    notifyUserInfoUpdated();
+}
+
 std::string UserNetworkManager::getLoginErrorMessage(const UserNetworkInfo& userInfo)
 {
     if (userInfo.loginStatus == LOGIN_STATUS_OFFLINE_INVALID_TOKEN) {
@@ -597,6 +632,8 @@ std::string UserNetworkManager::getLoginErrorMessage(const UserNetworkInfo& user
     } else if (userInfo.loginStatus == LOGIN_STATUS_OFFLINE_INVALID_USER) {
         return getErrorMessage(PrinterNetworkErrorCode::INVALID_USERNAME_OR_PASSWORD);
     } else if (userInfo.loginStatus == LOGIN_STATUS_OFFLINE) {
+        if (mSessionHandover.taken_elsewhere()) // AISlicer
+            return _u8L("Your account is in use on another computer. Click your account to use it here.");
         return getErrorMessage(PrinterNetworkErrorCode::NETWORK_ERROR);
     }
     return "";
@@ -809,6 +846,12 @@ bool UserNetworkManager::refreshToken(UserNetworkInfo& userInfo, std::shared_ptr
         return false;
     }
 
+    // AISlicer: elegoo-link refuses a refresh until this PC has connected again. That is not an invalid token.
+    if (!mSessionHandover.held()) {
+        userInfo.loginStatus = LOGIN_STATUS_OFFLINE;
+        return false;
+    }
+
     if (!network) {
         network = NetworkFactory::createUserNetwork(userInfo);
         if (!network) {
@@ -875,7 +918,8 @@ void UserNetworkManager::monitorUserNetwork()
         auto now     = std::chrono::steady_clock::now();
         auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - mLastLoopTime).count();
 
-        if (elapsed < 10) {
+        // AISlicer: do not keep a user who is back waiting for the next tick
+        if (elapsed < 10 && !mSessionHandover.reconnect_due()) {
             continue;
         }
 
@@ -885,6 +929,12 @@ void UserNetworkManager::monitorUserNetwork()
             std::lock_guard<std::timed_mutex> lock(mMonitorMutex);
 
             mLastLoopTime                                 = now;
+            // AISlicer: while another PC has the session, wait for the user (reclaimSession)
+            const bool reclaiming = mSessionHandover.begin_reconnect();
+            if (mSessionHandover.taken_elsewhere()) {
+                setNetwork(nullptr);
+                continue;
+            }
             UserNetworkInfo               userInfo        = getUserInfo();
             std::shared_ptr<IUserNetwork> network         = getNetwork();
             LoginStatus                   lastLoginStatus = userInfo.loginStatus;
@@ -920,7 +970,8 @@ void UserNetworkManager::monitorUserNetwork()
             }
 
             // Step 3: Check if need refresh token
-            if (checkNeedRefreshToken(userInfo)) {
+            // AISlicer: connect first when reclaiming, elegoo-link refuses a refresh until then
+            if (!reclaiming && checkNeedRefreshToken(userInfo)) {
                 BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": tick step 3, refresh token, user id: %1%") % userInfo.userId;
                 if (refreshToken(userInfo, network) && updateUserInfo(userInfo)) {
                     setNetwork(network);
@@ -936,7 +987,7 @@ void UserNetworkManager::monitorUserNetwork()
             }
 
             // Step 4: If already logged in, sync printers and skip
-            if (userInfo.loginStatus == LOGIN_STATUS_LOGIN_SUCCESS && network) {
+            if (!reclaiming && userInfo.loginStatus == LOGIN_STATUS_LOGIN_SUCCESS && network) {
                 continue;
             }
 
@@ -1017,6 +1068,11 @@ void UserNetworkManager::monitorUserNetwork()
                 if (lastLoginStatus != status) {
                     updateUserInfoLoginStatus(userInfo, status);
                 }
+            }
+            // AISlicer: logged out (or another account logged in) while connecting. logout() had no network to
+            // log out yet, so elegoo-link would keep running this account.
+            if (getUserInfo().userId != userInfo.userId) {
+                newNetwork->logout();
             }
         } catch (const std::exception& e) {
             BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << boost::format(": monitor tick failed: %1%") % e.what();

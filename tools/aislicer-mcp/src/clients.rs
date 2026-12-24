@@ -18,7 +18,7 @@ const TMP: &str = "elegooslicer-ai.tmp";
 /// Per-user folders the configs live in (from the environment; tests use temp folders).
 pub struct Paths {
     pub home: PathBuf,
-    /// %APPDATA% on Windows, ~/.config elsewhere.
+    /// %APPDATA% on Windows, ~/Library/Application Support on macOS, ~/.config elsewhere.
     pub appdata: PathBuf,
     /// $CODEX_HOME, default ~/.codex.
     pub codex_home: PathBuf,
@@ -33,7 +33,8 @@ impl Paths {
     pub fn from_env() -> Result<Paths, String> {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok_or("cannot find the home folder")?;
-        let appdata = var("APPDATA").unwrap_or_else(|| home.join(".config"));
+        let settings = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" };
+        let appdata = var("APPDATA").unwrap_or_else(|| home.join(settings));
         let codex_home = var("CODEX_HOME").unwrap_or_else(|| home.join(".codex"));
         let claude_dir = var("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude"));
         let claude_cli = std::env::var_os("PATH").and_then(|path| {

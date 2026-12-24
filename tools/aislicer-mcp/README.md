@@ -16,14 +16,22 @@ cargo test                     # stdio and HTTP end-to-end tests against a mock 
 cargo clippy --all-targets
 ```
 
+After changing a tool in `src/aislicer/tools`, rewrite `tools.json` before building the adapter; the same
+test fails while the file is out of date. It needs a build configured with `-DBUILD_TESTS=ON` (Git Bash):
+
+```bash
+AISLICER_UPDATE_TOOLS=1 ctest --test-dir build -C Release -R "bundled tool list"   # from the repository root
+```
+
 ## Use with Claude Code
 
 ```bash
 claude mcp add elegooslicer -- /path/to/aislicer-mcp
 ```
 
-Start ElegooSlicer AI with MCP enabled (Preferences → General → Features → AI agent connection (MCP), or `AISLICER_MCP=1`). If the agent starts first, only
-`aislicer_status` is listed; calling it connects and refreshes the tool list.
+Start ElegooSlicer AI with MCP enabled (Preferences → General → Features → AI agent connection (MCP), or `AISLICER_MCP=1`). If the agent starts first,
+the tools come from `tools.json` (the core's list at build time) and calls answer that the slicer has to
+be started; once it runs, `aislicer_status` connects and refreshes the tool list.
 
 ## Use with Claude Desktop on Windows
 
@@ -58,9 +66,9 @@ token file below), and refuses requests that carry an `Origin` header (web pages
 
 ## Configuration
 
-| Variable | Default on Linux and macOS | Default on Windows |
-|---|---|---|
-| `AISLICER_SOCKET` | `$XDG_RUNTIME_DIR/elegooslicerai/rpc.sock` | `\\.\pipe\elegooslicerai-<user SID>` |
-| `AISLICER_TOKEN_FILE` | `$XDG_CONFIG_HOME/ElegooSlicerAI/aislicer/mcp_token`, else `~/.config/ElegooSlicerAI/aislicer/mcp_token` | `%APPDATA%\ElegooSlicerAI\aislicer\mcp_token` |
+| Variable | Default on Linux | Default on macOS | Default on Windows |
+|---|---|---|---|
+| `AISLICER_SOCKET` | `$XDG_RUNTIME_DIR/elegooslicerai/rpc.sock` | `~/Library/Application Support/ElegooSlicerAI/aislicer/rpc.sock` | `\\.\pipe\elegooslicerai-<user SID>` |
+| `AISLICER_TOKEN_FILE` | `$XDG_CONFIG_HOME/ElegooSlicerAI/aislicer/mcp_token`, else `~/.config/ElegooSlicerAI/aislicer/mcp_token` | `~/Library/Application Support/ElegooSlicerAI/aislicer/mcp_token` | `%APPDATA%\ElegooSlicerAI\aislicer\mcp_token` |
 
 Core tool names use dots (`model.import`); MCP names use underscores (`model_import`).

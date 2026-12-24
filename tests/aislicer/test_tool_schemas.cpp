@@ -8,6 +8,9 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -31,4 +34,26 @@ TEST_CASE("Every tool's input schema is one Claude's API accepts", "[AISlicer]")
     }
     CHECK(registry.find("model.add_part") != nullptr);
     CHECK(registry.find("model.set_part_type") != nullptr);
+}
+
+// The MCP adapter lists these tools while the slicer is closed. After changing a tool, run this test
+// once with AISLICER_UPDATE_TOOLS=1 to rewrite the file, then rebuild the adapter.
+TEST_CASE("The MCP adapter's bundled tool list matches the registered tools", "[AISlicer]")
+{
+    Registry registry;
+    register_all_tools(registry);
+    const json described = registry.describe();
+    if (std::getenv("AISLICER_UPDATE_TOOLS") != nullptr) {
+        std::ofstream out(AISLICER_BUNDLED_TOOLS);
+        out << described.dump(1) << '\n';
+        REQUIRE(out.flush().good());
+    }
+    std::ifstream in(AISLICER_BUNDLED_TOOLS);
+    REQUIRE(in.good());
+    const json bundled = json::parse(in).at("tools");
+    for (const json& tool : described["tools"]) {
+        INFO(tool["name"].get<std::string>());
+        CHECK(std::count(bundled.begin(), bundled.end(), tool) == 1);
+    }
+    CHECK(bundled.size() == described["tools"].size());
 }

@@ -203,6 +203,24 @@ TEST_CASE("A symlink is checked where it points", "[AISlicer][PathPolicy]")
 
 #endif
 
+#ifdef __APPLE__
+TEST_CASE("On macOS ~/Library and the data folder are closed in any letter case", "[AISlicer][PathPolicy]")
+{
+    TempHome         h;
+    const PathPolicy policy{h.dir, h.dir / "Slicer Data"};
+    for (const char* dir : {"Library", "Slicer Data"}) {
+        fs::create_directories(h.dir / dir);
+        TempHome::touch(h.dir / dir / "a.stl");
+    }
+    for (const char* path : {"~/Library/a.stl", "~/library/a.stl", "~/LIBRARY/a.stl", "~/Slicer Data/a.stl", "~/slicer DATA/a.stl"}) {
+        INFO(path);
+        CHECK(code_of([&] { check_read_path(policy, path); }) == "PERMISSION_DENIED");
+        CHECK(code_of([&] { check_write_path(policy, path, true); }) == "PERMISSION_DENIED");
+    }
+    CHECK(code_of([&] { check_read_path(policy, "~/models/cube.stl"); }) == "OK");
+}
+#endif
+
 TEST_CASE("Write paths create folders and need overwrite for existing files", "[AISlicer][PathPolicy]")
 {
     TempHome h;

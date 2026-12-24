@@ -412,6 +412,16 @@ TEST_CASE("The socket is accessible to its owner only", "[AISlicer]")
     CHECK((st.st_mode & 0777) == 0600);
 }
 
+TEST_CASE("The socket's folder is created with the folders above it", "[AISlicer]")
+{
+    TempDir           dir;
+    const std::string path     = (dir.path / "a" / "b" / "rpc.sock").string();
+    Registry          registry = test_registry();
+    RpcServer         server(registry, {path, TOKEN, "AISlicer", "test", 1});
+    REQUIRE_NOTHROW(server.start());
+    CHECK((fs::status(dir.path / "a" / "b").permissions() & fs::perms_mask) == fs::owner_all);
+}
+
 TEST_CASE("A second server refuses a live socket and replaces a stale one", "[AISlicer]")
 {
     TempDir           dir;

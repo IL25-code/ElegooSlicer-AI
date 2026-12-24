@@ -27,5 +27,7 @@ if (MSVC)
 endif ()
 target_link_libraries(${_TEST_NAME}_gui_tests test_common libslic3r_gui libslic3r Catch2::Catch2WithMain)
 target_include_directories(${_TEST_NAME}_gui_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/aislicer)
+target_compile_definitions(${_TEST_NAME}_gui_tests PRIVATE
+    AISLICER_BUNDLED_TOOLS="${CMAKE_SOURCE_DIR}/tools/aislicer-mcp/tools.json")
 set_property(TARGET ${_TEST_NAME}_gui_tests PROPERTY FOLDER "tests")
 orcaslicer_discover_tests(${_TEST_NAME}_gui_tests)

@@ -1,0 +1,4056 @@
+{
+ "tools": [
+  {
+   "description": "Version, build, data directory and OpenGL renderer of the running AISlicer. gl is null until the 3D view has been initialised. dialogs counts the dialogs AISlicer answered for agents and the dialogs shown to the user since MCP started.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "app.info",
+   "read_only": true,
+   "title": "AISlicer status"
+  },
+  {
+   "description": "Write a copy of the project, every plate with its objects and settings, to a .3mf file. The project's own file name and unsaved state stay as they are (project.save saves the project itself). An existing file is replaced only with overwrite: true.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "export.3mf",
+   "read_only": false,
+   "title": "Export project as 3MF"
+  },
+  {
+   "description": "Write a sliced plate's G-code to a file, as Export G-code does, and wait until it is written. The path is absolute or starts with ~/, in the home folder outside hidden folders; missing folders are created. An existing file is replaced only with overwrite: true.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "plate": {
+      "description": "0-based plate index; default: the current plate",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "export.gcode",
+   "read_only": false,
+   "title": "Export G-code"
+  },
+  {
+   "description": "Write a sliced plate, or every plate (plate: \"all\"), as a .gcode.3mf file with its G-code, as Export plate sliced file and Export all sliced file do. The plates must be sliced. An existing file is replaced only with overwrite: true.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "plate": {
+      "oneOf": [
+       {
+        "description": "0-based plate index; default: the current plate",
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "const": "all"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "export.sliced_3mf",
+   "read_only": false,
+   "title": "Export sliced file"
+  },
+  {
+   "description": "Write the toolpaths the preview shows for the current plate as an .obj file with its .mtl, as Export toolpaths as OBJ does. The plate must be sliced and loaded in the preview (slice.start does that). An existing file is replaced only with overwrite: true.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "export.toolpaths_obj",
+   "read_only": false,
+   "title": "Export toolpaths as OBJ"
+  },
+  {
+   "description": "Set the colour of a filament slot (1-based), as the sidebar's colour picker does.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "color": {
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+     },
+     "slot": {
+      "maximum": 32,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "slot",
+     "color"
+    ],
+    "type": "object"
+   },
+   "name": "filaments.set_color",
+   "read_only": false,
+   "title": "Set a filament colour"
+  },
+  {
+   "description": "Add or remove filament slots, as the sidebar's + and - buttons do: new slots get the next colour, removed slots are the last ones and objects printed with them move to slot 1.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "maximum": 32,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "count"
+    ],
+    "type": "object"
+   },
+   "name": "filaments.set_count",
+   "read_only": false,
+   "title": "Set the number of filaments"
+  },
+  {
+   "description": "Add a part, negative part, modifier, support enforcer or support blocker to an object, as the object list's Add Part and Add Modifier menus do, as one undo step. The shape is a built-in primitive (placed at the object's front left corner, as in the GUI) or a model file. size scales the new part to that bounding box in mm. Use model.transform with its volume_id to place it.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "shape": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "primitive": {
+          "enum": [
+           "box",
+           "cylinder",
+           "sphere",
+           "slab",
+           "cone",
+           "disc",
+           "torus"
+          ]
+         },
+         "size": {
+          "items": {
+           "maximum": 10000,
+           "minimum": 0.01,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         }
+        },
+        "required": [
+         "primitive"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+         }
+        },
+        "required": [
+         "path"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "type": {
+      "enum": [
+       "part",
+       "negative",
+       "modifier",
+       "support_enforcer",
+       "support_blocker"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "object_id",
+     "type",
+     "shape"
+    ],
+    "type": "object"
+   },
+   "name": "model.add_part",
+   "read_only": false,
+   "title": "Add a part or modifier"
+  },
+  {
+   "description": "Arrange objects, as Arrange does: all plates (default) or only the objects of one plate, as the plate's arrange button does. Spacing and rotation follow the arrange settings of the GUI. One undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "plate": {
+      "oneOf": [
+       {
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "const": "all"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "model.arrange",
+   "read_only": false,
+   "title": "Arrange"
+  },
+  {
+   "description": "Rotate objects to the orientation that prints best, as Auto orient does, as one undo step. Default: all objects.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_ids": {
+      "items": {
+       "description": "Id of the object, as project.state lists it",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "model.auto_orient",
+   "read_only": false,
+   "title": "Auto orient"
+  },
+  {
+   "description": "Copy objects as new, independent objects, as Clone does (count copies of each), as one undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "count": {
+      "default": 1,
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "object_ids": {
+      "items": {
+       "description": "Id of the object, as project.state lists it",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_ids"
+    ],
+    "type": "object"
+   },
+   "name": "model.clone",
+   "read_only": false,
+   "title": "Clone objects"
+  },
+  {
+   "description": "Cut an object in two by a plane, as the Cut gizmo's Perform cut does with its default options (no connectors, parts kept as objects, the upper part placed on its cut face), as one undo step. plane: {z} (horizontal at world height z) or {point, normal} in world coordinates, the normal towards the upper part. keep: both (default), upper or lower. The plane is taken where the instance (default the first) is. Returns the new objects. A plane that does not cross the object is refused.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "connectors": {
+      "default": "none",
+      "enum": [
+       "none"
+      ]
+     },
+     "instance_id": {
+      "description": "Id of the instance, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "keep": {
+      "default": "both",
+      "enum": [
+       "both",
+       "upper",
+       "lower"
+      ]
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "plane": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "z": {
+          "maximum": 100000.0,
+          "minimum": -100000.0,
+          "type": "number"
+         }
+        },
+        "required": [
+         "z"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "normal": {
+          "items": {
+           "maximum": 100000.0,
+           "minimum": -100000.0,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         },
+         "point": {
+          "items": {
+           "maximum": 100000.0,
+           "minimum": -100000.0,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         }
+        },
+        "required": [
+         "point",
+         "normal"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id",
+     "plane"
+    ],
+    "type": "object"
+   },
+   "name": "model.cut",
+   "read_only": false,
+   "title": "Cut an object by a plane"
+  },
+  {
+   "description": "Delete objects from the project, as Delete in the object list does, as one undo step. Pass object_ids, or all: true.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "oneOf": [
+     {
+      "required": [
+       "object_ids"
+      ]
+     },
+     {
+      "required": [
+       "all"
+      ]
+     }
+    ],
+    "properties": {
+     "all": {
+      "const": true
+     },
+     "object_ids": {
+      "items": {
+       "description": "Id of the object, as project.state lists it",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "model.delete",
+   "read_only": false,
+   "title": "Delete objects"
+  },
+  {
+   "description": "Delete one part, modifier or support volume of an object, as Delete on it in the object list does, as one undo step. The last solid part of an object cannot be deleted; delete the object instead.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "volume_id": {
+      "description": "Id of the part, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id"
+    ],
+    "type": "object"
+   },
+   "name": "model.delete_part",
+   "read_only": false,
+   "title": "Delete a part"
+  },
+  {
+   "description": "Add instances (copies sharing the object's settings) of an object, as the + button does, as one undo step. With arrange: true (default) the plate is arranged afterwards, as Arrange does.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "arrange": {
+      "default": true,
+      "type": "boolean"
+     },
+     "count": {
+      "default": 1,
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id"
+    ],
+    "type": "object"
+   },
+   "name": "model.duplicate",
+   "read_only": false,
+   "title": "Add instances"
+  },
+  {
+   "description": "Write objects as STL, as Export > Export all objects as STL does (object_ids: those objects only). With separate: true each object goes to its own file in the folder given as path. Paths are absolute or start with ~/, in the home folder outside hidden folders; an existing file is replaced only with overwrite: true. Does not change the project.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_ids": {
+      "items": {
+       "description": "Id of the object, as project.state lists it",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "type": "array"
+     },
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "separate": {
+      "default": false,
+      "type": "boolean"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "model.export_stl",
+   "read_only": true,
+   "title": "Export STL"
+  },
+  {
+   "description": "Fill the object's plate with as many instances of it as fit, as Fill bed with copies does, as one undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id"
+    ],
+    "type": "object"
+   },
+   "name": "model.fill_plate",
+   "read_only": false,
+   "title": "Fill plate with instances"
+  },
+  {
+   "description": "Replace an object's height ranges (the object list's Height Range Modifier): each range of Z in mm gets its own layer height and per-part settings. An empty list removes them. One undo step.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "ranges": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "settings": {
+         "maxProperties": 500,
+         "type": "object"
+        },
+        "z_max": {
+         "maximum": 10000,
+         "minimum": 0,
+         "type": "number"
+        },
+        "z_min": {
+         "maximum": 10000,
+         "minimum": 0,
+         "type": "number"
+        }
+       },
+       "required": [
+        "z_min",
+        "z_max"
+       ],
+       "type": "object"
+      },
+      "maxItems": 100,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id",
+     "ranges"
+    ],
+    "type": "object"
+   },
+   "name": "model.height_ranges",
+   "read_only": false,
+   "title": "Set height range settings"
+  },
+  {
+   "description": "Add the objects of STL, STEP, OBJ, 3MF or other model files to the plate, as File > Import does, as one undo step named \"AI: model.import\". Paths are absolute or start with ~/ and must lie in the home folder outside hidden folders. Only geometry is loaded, not a project's settings.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "paths": {
+      "items": {
+       "maxLength": 4096,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "paths"
+    ],
+    "type": "object"
+   },
+   "name": "model.import",
+   "read_only": false,
+   "title": "Import model files"
+  },
+  {
+   "description": "Rotate an object so one face of its convex hull lies on the plate, with the Lay on face gizmo's candidate faces and rotation, as one undo step. face: largest (default; the gizmo's largest face) or lowest_cg (the face nearest to the centre of mass); or normal: the face whose outward normal points most nearly along this world direction now. The other instances get the same rotation, as in the gizmo.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "face": {
+      "default": "largest",
+      "enum": [
+       "largest",
+       "lowest_cg"
+      ]
+     },
+     "normal": {
+      "items": {
+       "maximum": 100000.0,
+       "minimum": -100000.0,
+       "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id"
+    ],
+    "type": "object"
+   },
+   "name": "model.lay_flat",
+   "read_only": false,
+   "title": "Lay an object on a face"
+  },
+  {
+   "description": "Merge objects into one object whose parts they become, as Merge does, as one undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_ids": {
+      "items": {
+       "description": "Id of the object, as project.state lists it",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_ids"
+    ],
+    "type": "object"
+   },
+   "name": "model.merge",
+   "read_only": false,
+   "title": "Merge objects"
+  },
+  {
+   "description": "Rename an object or a part, as Rename in the object list does, as one undo step.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "oneOf": [
+     {
+      "required": [
+       "object_id"
+      ]
+     },
+     {
+      "required": [
+       "volume_id"
+      ]
+     }
+    ],
+    "properties": {
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "volume_id": {
+      "description": "Id of the part, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "name": "model.rename",
+   "read_only": false,
+   "title": "Rename"
+  },
+  {
+   "description": "Print an object, or one part or modifier of it, with filament slot `slot` (1-based), as the object list's filament column does, as one undo step. For a part, 0 means the object's filament.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "oneOf": [
+     {
+      "required": [
+       "object_id"
+      ]
+     },
+     {
+      "required": [
+       "volume_id"
+      ]
+     }
+    ],
+    "properties": {
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "slot": {
+      "maximum": 64,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "volume_id": {
+      "description": "Id of the part, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "slot"
+    ],
+    "type": "object"
+   },
+   "name": "model.set_filament",
+   "read_only": false,
+   "title": "Set the filament of an object or part"
+  },
+  {
+   "description": "Make a part a solid part, negative part, modifier, support enforcer or support blocker, as the object list's Change Type does, as one undo step. The last solid part of an object keeps its type; text and SVG parts cannot become support volumes.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "type": {
+      "enum": [
+       "part",
+       "negative",
+       "modifier",
+       "support_enforcer",
+       "support_blocker"
+      ],
+      "type": "string"
+     },
+     "volume_id": {
+      "description": "Id of the part, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "type"
+    ],
+    "type": "object"
+   },
+   "name": "model.set_part_type",
+   "read_only": false,
+   "title": "Change a part's type"
+  },
+  {
+   "description": "Mark an object (all its instances) or one instance as printable or not, as Printable in the object list does, as one undo step. Unprintable instances are skipped when slicing.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "instance_id": {
+      "description": "Id of the instance, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "printable": {
+      "type": "boolean"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id",
+     "printable"
+    ],
+    "type": "object"
+   },
+   "name": "model.set_printable",
+   "read_only": false,
+   "title": "Set printable"
+  },
+  {
+   "description": "Split an object made of separate shells into objects (into: objects, default) or into parts of the same object (into: parts), as Split to objects and Split to parts do, as one undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "into": {
+      "default": "objects",
+      "enum": [
+       "objects",
+       "parts"
+      ]
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id"
+    ],
+    "type": "object"
+   },
+   "name": "model.split",
+   "read_only": false,
+   "title": "Split"
+  },
+  {
+   "description": "Transform an object, one instance of it, or one part, as the Move, Rotate, Scale and Mirror tools do, as one undo step. Objects use world coordinates in mm and degrees; a part moves in its object's coordinates. mode: relative (default) adds to the current transform, absolute sets position, rotation or scale. scale is a factor (1 = unchanged); size_mm sets the size along the object's own axes. Mirror, rotate, scale and move are applied in that order. Objects stay on the bed, as in the GUI.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "mirror": {
+      "enum": [
+       "x",
+       "y",
+       "z"
+      ]
+     },
+     "mode": {
+      "default": "relative",
+      "enum": [
+       "relative",
+       "absolute"
+      ]
+     },
+     "rotate_deg": {
+      "items": {
+       "maximum": 3600.0,
+       "minimum": -3600.0,
+       "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+     },
+     "scale": {
+      "oneOf": [
+       {
+        "maximum": 10000,
+        "minimum": 0.0001,
+        "type": "number"
+       },
+       {
+        "items": {
+         "maximum": 10000.0,
+         "minimum": 0.0001,
+         "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+       }
+      ]
+     },
+     "size_mm": {
+      "items": {
+       "maximum": 10000.0,
+       "minimum": 0.001,
+       "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+     },
+     "target": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "instance_id": {
+          "description": "Id of the instance, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         },
+         "object_id": {
+          "description": "Id of the object, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "object_id"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "volume_id": {
+          "description": "Id of the part, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "volume_id"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "translate": {
+      "items": {
+       "maximum": 10000.0,
+       "minimum": -10000.0,
+       "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+     }
+    },
+    "required": [
+     "target"
+    ],
+    "type": "object"
+   },
+   "name": "model.transform",
+   "read_only": false,
+   "title": "Move, rotate, scale or mirror"
+  },
+  {
+   "description": "Remove one kind of painting (or all) from an object's solid parts, or the listed ones, as the gizmos' Erase all does, as one undo step. When there is nothing to clear nothing changes and no undo step is taken.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "enum": [
+       "color",
+       "fuzzy_skin",
+       "seam",
+       "supports",
+       "all"
+      ]
+     },
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "object_id": {
+        "description": "Id of the object, as project.state lists it",
+        "minimum": 0,
+        "type": "integer"
+       },
+       "volume_ids": {
+        "items": {
+         "description": "Id of the part, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_id"
+      ],
+      "type": "object"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "name": "paint.clear",
+   "read_only": false,
+   "title": "Clear painting"
+  },
+  {
+   "description": "Paint a filament slot (1-based; 0 clears back to the part's own filament), as the color painting gizmo does on the facets a rule selects, as one undo step. Rules (world coordinates, where the first instance is): overhang (normal within max_angle_deg of straight down, the gizmo's overhang highlight), height (facets crossing the slab z_min..z_max, split at its faces as the height range brush does), box (facets fully inside), normal (normal within tolerance_deg of direction), facets (original-mesh facet indices, at most 100000), seed (smart fill from the facet at point, across edges bending at most angle_deg), all. The other rules paint whole facets. combine: add (default) paints over the matched area, replace first clears this kind of paint from the parts, subtract clears this kind of paint from the matched area whatever its state. Only solid parts can be painted; without volume_ids all of the object's solid parts are. A rule that matches nothing changes nothing and takes no undo step (facets_painted 0 and a warning).",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "combine": {
+      "default": "add",
+      "enum": [
+       "add",
+       "replace",
+       "subtract"
+      ]
+     },
+     "rule": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "overhang": {
+          "additionalProperties": false,
+          "properties": {
+           "max_angle_deg": {
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "max_angle_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "overhang"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "height": {
+          "additionalProperties": false,
+          "properties": {
+           "z_max": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           },
+           "z_min": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "z_max",
+           "z_min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "height"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "box": {
+          "additionalProperties": false,
+          "properties": {
+           "max": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "min": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "max",
+           "min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "box"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "normal": {
+          "additionalProperties": false,
+          "properties": {
+           "direction": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "tolerance_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "direction",
+           "tolerance_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "normal"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "facets": {
+          "additionalProperties": false,
+          "properties": {
+           "indices": {
+            "items": {
+             "maximum": 2147483647,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 100000,
+            "minItems": 1,
+            "type": "array"
+           }
+          },
+          "required": [
+           "indices"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "facets"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "seed": {
+          "additionalProperties": false,
+          "properties": {
+           "angle_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           },
+           "point": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "angle_deg",
+           "point"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "seed"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "all": {
+          "const": true
+         }
+        },
+        "required": [
+         "all"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "slot": {
+      "maximum": 16,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "object_id": {
+        "description": "Id of the object, as project.state lists it",
+        "minimum": 0,
+        "type": "integer"
+       },
+       "volume_ids": {
+        "items": {
+         "description": "Id of the part, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_id"
+      ],
+      "type": "object"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target",
+     "rule",
+     "slot"
+    ],
+    "type": "object"
+   },
+   "name": "paint.color",
+   "read_only": false,
+   "title": "Paint filament colors"
+  },
+  {
+   "description": "Paint fuzzy skin (or clear it) on the facets a rule selects, as one undo step. Rules (world coordinates, where the first instance is): overhang (normal within max_angle_deg of straight down, the gizmo's overhang highlight), height (facets crossing the slab z_min..z_max, split at its faces as the height range brush does), box (facets fully inside), normal (normal within tolerance_deg of direction), facets (original-mesh facet indices, at most 100000), seed (smart fill from the facet at point, across edges bending at most angle_deg), all. The other rules paint whole facets. combine: add (default) paints over the matched area, replace first clears this kind of paint from the parts, subtract clears this kind of paint from the matched area whatever its state. Only solid parts can be painted; without volume_ids all of the object's solid parts are. A rule that matches nothing changes nothing and takes no undo step (facets_painted 0 and a warning).",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "combine": {
+      "default": "add",
+      "enum": [
+       "add",
+       "replace",
+       "subtract"
+      ]
+     },
+     "rule": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "overhang": {
+          "additionalProperties": false,
+          "properties": {
+           "max_angle_deg": {
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "max_angle_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "overhang"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "height": {
+          "additionalProperties": false,
+          "properties": {
+           "z_max": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           },
+           "z_min": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "z_max",
+           "z_min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "height"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "box": {
+          "additionalProperties": false,
+          "properties": {
+           "max": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "min": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "max",
+           "min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "box"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "normal": {
+          "additionalProperties": false,
+          "properties": {
+           "direction": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "tolerance_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "direction",
+           "tolerance_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "normal"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "facets": {
+          "additionalProperties": false,
+          "properties": {
+           "indices": {
+            "items": {
+             "maximum": 2147483647,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 100000,
+            "minItems": 1,
+            "type": "array"
+           }
+          },
+          "required": [
+           "indices"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "facets"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "seed": {
+          "additionalProperties": false,
+          "properties": {
+           "angle_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           },
+           "point": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "angle_deg",
+           "point"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "seed"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "all": {
+          "const": true
+         }
+        },
+        "required": [
+         "all"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "enable",
+       "clear"
+      ]
+     },
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "object_id": {
+        "description": "Id of the object, as project.state lists it",
+        "minimum": 0,
+        "type": "integer"
+       },
+       "volume_ids": {
+        "items": {
+         "description": "Id of the part, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_id"
+      ],
+      "type": "object"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target",
+     "rule",
+     "state"
+    ],
+    "type": "object"
+   },
+   "name": "paint.fuzzy_skin",
+   "read_only": false,
+   "title": "Paint fuzzy skin"
+  },
+  {
+   "description": "Paint seam enforcers or blockers (or clear them) on the facets a rule selects, as one undo step. Rules (world coordinates, where the first instance is): overhang (normal within max_angle_deg of straight down, the gizmo's overhang highlight), height (facets crossing the slab z_min..z_max, split at its faces as the height range brush does), box (facets fully inside), normal (normal within tolerance_deg of direction), facets (original-mesh facet indices, at most 100000), seed (smart fill from the facet at point, across edges bending at most angle_deg), all. The other rules paint whole facets. combine: add (default) paints over the matched area, replace first clears this kind of paint from the parts, subtract clears this kind of paint from the matched area whatever its state. Only solid parts can be painted; without volume_ids all of the object's solid parts are. A rule that matches nothing changes nothing and takes no undo step (facets_painted 0 and a warning).",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "combine": {
+      "default": "add",
+      "enum": [
+       "add",
+       "replace",
+       "subtract"
+      ]
+     },
+     "rule": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "overhang": {
+          "additionalProperties": false,
+          "properties": {
+           "max_angle_deg": {
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "max_angle_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "overhang"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "height": {
+          "additionalProperties": false,
+          "properties": {
+           "z_max": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           },
+           "z_min": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "z_max",
+           "z_min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "height"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "box": {
+          "additionalProperties": false,
+          "properties": {
+           "max": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "min": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "max",
+           "min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "box"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "normal": {
+          "additionalProperties": false,
+          "properties": {
+           "direction": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "tolerance_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "direction",
+           "tolerance_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "normal"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "facets": {
+          "additionalProperties": false,
+          "properties": {
+           "indices": {
+            "items": {
+             "maximum": 2147483647,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 100000,
+            "minItems": 1,
+            "type": "array"
+           }
+          },
+          "required": [
+           "indices"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "facets"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "seed": {
+          "additionalProperties": false,
+          "properties": {
+           "angle_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           },
+           "point": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "angle_deg",
+           "point"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "seed"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "all": {
+          "const": true
+         }
+        },
+        "required": [
+         "all"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "enforce",
+       "block",
+       "clear"
+      ]
+     },
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "object_id": {
+        "description": "Id of the object, as project.state lists it",
+        "minimum": 0,
+        "type": "integer"
+       },
+       "volume_ids": {
+        "items": {
+         "description": "Id of the part, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_id"
+      ],
+      "type": "object"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target",
+     "rule",
+     "state"
+    ],
+    "type": "object"
+   },
+   "name": "paint.seam",
+   "read_only": false,
+   "title": "Paint seams"
+  },
+  {
+   "description": "Painted area per kind and state on an object's solid parts (or the listed ones): the number of original-mesh facets carrying some of it and its area in mm² where the first instance is, in total and per part. Color states are filament slots.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "object_id": {
+        "description": "Id of the object, as project.state lists it",
+        "minimum": 0,
+        "type": "integer"
+       },
+       "volume_ids": {
+        "items": {
+         "description": "Id of the part, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_id"
+      ],
+      "type": "object"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target"
+    ],
+    "type": "object"
+   },
+   "name": "paint.stats",
+   "read_only": true,
+   "title": "Painting statistics"
+  },
+  {
+   "description": "Paint support enforcers or blockers (or clear them) on the facets a rule selects, as one undo step. Rules (world coordinates, where the first instance is): overhang (normal within max_angle_deg of straight down, the gizmo's overhang highlight), height (facets crossing the slab z_min..z_max, split at its faces as the height range brush does), box (facets fully inside), normal (normal within tolerance_deg of direction), facets (original-mesh facet indices, at most 100000), seed (smart fill from the facet at point, across edges bending at most angle_deg), all. The other rules paint whole facets. combine: add (default) paints over the matched area, replace first clears this kind of paint from the parts, subtract clears this kind of paint from the matched area whatever its state. Only solid parts can be painted; without volume_ids all of the object's solid parts are. A rule that matches nothing changes nothing and takes no undo step (facets_painted 0 and a warning).",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "combine": {
+      "default": "add",
+      "enum": [
+       "add",
+       "replace",
+       "subtract"
+      ]
+     },
+     "rule": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "overhang": {
+          "additionalProperties": false,
+          "properties": {
+           "max_angle_deg": {
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "max_angle_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "overhang"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "height": {
+          "additionalProperties": false,
+          "properties": {
+           "z_max": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           },
+           "z_min": {
+            "maximum": 100000.0,
+            "minimum": -100000.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "z_max",
+           "z_min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "height"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "box": {
+          "additionalProperties": false,
+          "properties": {
+           "max": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "min": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "max",
+           "min"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "box"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "normal": {
+          "additionalProperties": false,
+          "properties": {
+           "direction": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           },
+           "tolerance_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           }
+          },
+          "required": [
+           "direction",
+           "tolerance_deg"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "normal"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "facets": {
+          "additionalProperties": false,
+          "properties": {
+           "indices": {
+            "items": {
+             "maximum": 2147483647,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 100000,
+            "minItems": 1,
+            "type": "array"
+           }
+          },
+          "required": [
+           "indices"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "facets"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "seed": {
+          "additionalProperties": false,
+          "properties": {
+           "angle_deg": {
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "type": "number"
+           },
+           "point": {
+            "items": {
+             "maximum": 100000.0,
+             "minimum": -100000.0,
+             "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+           }
+          },
+          "required": [
+           "angle_deg",
+           "point"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "seed"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "all": {
+          "const": true
+         }
+        },
+        "required": [
+         "all"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "state": {
+      "enum": [
+       "enforce",
+       "block",
+       "clear"
+      ]
+     },
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "object_id": {
+        "description": "Id of the object, as project.state lists it",
+        "minimum": 0,
+        "type": "integer"
+       },
+       "volume_ids": {
+        "items": {
+         "description": "Id of the part, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_id"
+      ],
+      "type": "object"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "target",
+     "rule",
+     "state"
+    ],
+    "type": "object"
+   },
+   "name": "paint.supports",
+   "read_only": false,
+   "title": "Paint supports"
+  },
+  {
+   "description": "Add an empty plate and make it the current one, as Add plate does, as one undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "plates.add",
+   "read_only": false,
+   "title": "Add plate"
+  },
+  {
+   "description": "Delete a plate and the objects on it, as Delete plate does, as one undo step. The last plate cannot be deleted.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "0-based plate index",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "index"
+    ],
+    "type": "object"
+   },
+   "name": "plates.delete",
+   "read_only": false,
+   "title": "Delete plate"
+  },
+  {
+   "description": "The plates of the project: name, objects, whether sliced and printable, and the plate settings.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "plates.list",
+   "read_only": true,
+   "title": "List plates"
+  },
+  {
+   "description": "Move objects (all their instances) to another plate, as dragging them there does, keeping their position relative to the plate, as one undo step.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "object_ids": {
+      "items": {
+       "description": "Id of the object, as project.state lists it",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "to_plate": {
+      "description": "0-based plate index",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_ids",
+     "to_plate"
+    ],
+    "type": "object"
+   },
+   "name": "plates.move_objects",
+   "read_only": false,
+   "title": "Move objects to a plate"
+  },
+  {
+   "description": "Make a plate the current one, as clicking it does. Tools without a plate argument work on the current plate.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "index": {
+      "description": "0-based plate index",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "index"
+    ],
+    "type": "object"
+   },
+   "name": "plates.select",
+   "read_only": true,
+   "title": "Select plate"
+  },
+  {
+   "description": "Change a plate's name and plate settings, as the Plate Settings dialog does, as one undo step. Fields left out keep their value. \"default\" means the print settings' value; an empty print order means Auto. Spiral mode can be turned off or left to the print settings here; turning it on asks the person to change related settings, so do that in the print settings (settings.set spiral_mode).",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "bed_type": {
+      "enum": [
+       "default",
+       "Cool Plate",
+       "Engineering Plate",
+       "High Temp Plate",
+       "Textured PEI Plate",
+       "Textured Cool Plate",
+       "Supertack Plate"
+      ]
+     },
+     "first_layer_print_sequence": {
+      "items": {
+       "maximum": 64,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "maxItems": 64,
+      "type": "array"
+     },
+     "index": {
+      "description": "0-based plate index",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "other_layers_print_sequence": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "from_layer": {
+         "maximum": 100000,
+         "minimum": 2,
+         "type": "integer"
+        },
+        "sequence": {
+         "items": {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+         },
+         "maxItems": 64,
+         "type": "array"
+        },
+        "to_layer": {
+         "maximum": 100000,
+         "minimum": 2,
+         "type": "integer"
+        }
+       },
+       "required": [
+        "from_layer",
+        "to_layer",
+        "sequence"
+       ],
+       "type": "object"
+      },
+      "maxItems": 64,
+      "type": "array"
+     },
+     "print_sequence": {
+      "enum": [
+       "default",
+       "by layer",
+       "by object"
+      ]
+     },
+     "spiral_mode": {
+      "enum": [
+       "default",
+       "off"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "index"
+    ],
+    "type": "object"
+   },
+   "name": "plates.set_settings",
+   "read_only": false,
+   "title": "Set plate settings"
+  },
+  {
+   "description": "The selected printer and print presets, the filament preset and colour of each slot, and which preset types have unsaved edits.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "presets.active",
+   "read_only": true,
+   "title": "Active presets"
+  },
+  {
+   "description": "The settings that differ between two saved presets of a type, with each one's value (as the Compare Presets dialog lists them).",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "a": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "b": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "preset_type",
+     "a",
+     "b"
+    ],
+    "type": "object"
+   },
+   "name": "presets.compare",
+   "read_only": true,
+   "title": "Compare presets"
+  },
+  {
+   "description": "Delete a user or project preset that is not selected, after the user confirms it on screen. System presets cannot be deleted, nor presets other presets inherit from.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "preset_type",
+     "name"
+    ],
+    "type": "object"
+   },
+   "name": "presets.delete",
+   "read_only": false,
+   "title": "Delete a preset"
+  },
+  {
+   "description": "Drop the unsaved edits of the edited preset of a type, or of all types when preset_type is left out, as the Unsaved Changes dialog's Discard does.",
+   "destructive": true,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "presets.discard_changes",
+   "read_only": false,
+   "title": "Discard preset edits"
+  },
+  {
+   "description": "The presets of a type the preset combo boxes offer: system, user and project presets, with whether each is compatible with the selected printer (and print) and selected.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "compatible_only": {
+      "default": true,
+      "type": "boolean"
+     },
+     "limit": {
+      "default": 1000,
+      "maximum": 5000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "preset_type"
+    ],
+    "type": "object"
+   },
+   "name": "presets.list",
+   "read_only": true,
+   "title": "List presets"
+  },
+  {
+   "description": "Save the edited preset of a type, as the settings tab's Save button does: under its own name (user presets), or as a new user preset `name`. detach saves it without its parent preset. Saving over another existing preset needs overwrite: true.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "detach": {
+      "default": false,
+      "type": "boolean"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "preset_type"
+    ],
+    "type": "object"
+   },
+   "name": "presets.save",
+   "read_only": false,
+   "title": "Save a preset"
+  },
+  {
+   "description": "Select a printer, print or filament preset as the preset boxes do; filament_slot (1-based, default 1) picks the filament slot. When the switch would drop unsaved edits, on_unsaved decides as the Unsaved Changes dialog does: fail (default) changes nothing and returns CONFLICT with the edited keys, discard drops them, transfer keeps them on the new preset (not offered for printers or for a filament of another type).",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "filament_slot": {
+      "maximum": 32,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "on_unsaved": {
+      "default": "fail",
+      "enum": [
+       "fail",
+       "transfer",
+       "discard"
+      ]
+     },
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "preset_type",
+     "name"
+    ],
+    "type": "object"
+   },
+   "name": "presets.select",
+   "read_only": false,
+   "title": "Select a preset"
+  },
+  {
+   "description": "Stop an upload that is queued or running and return its status; the job ends as cancelled shortly after. CONFLICT once the upload is done.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "type": "object"
+   },
+   "name": "printer.cancel_upload",
+   "read_only": false,
+   "title": "Cancel upload"
+  },
+  {
+   "description": "The printers AISlicer can send to. elegoo_printers: the printers ElegooSlicer manages in its printer list (LAN or cloud), by id: name, model, connected, state, capabilities; matches_project is true when the selected printer preset slices for that model, selected marks the one ElegooSlicer's send dialog would pick. printers: other printer presets with a connection (OctoPrint, Moonraker, ...) set up in the printer's Connection dialog, by name; uploads go to the selected one only. URLs come without credentials or query values; keys, passwords and access codes are never returned. An Elegoo printer's id can contain its serial number (for example cloud_<serial>).",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "printer.list",
+   "read_only": true,
+   "title": "List printers"
+  },
+  {
+   "description": "The material units (MMS / CANVAS) of an Elegoo printer and their slots: label (A1, A2, ... as ElegooSlicer's send dialog shows them), status, ready (holds a known filament), type, name, colour, matching filament preset. supported is false for printers without material slots. printer.upload with start: true takes a slot_map built from these labels.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "printer_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "printer_id"
+    ],
+    "type": "object"
+   },
+   "name": "printer.slots",
+   "read_only": true,
+   "title": "Material slots"
+  },
+  {
+   "description": "Start printing a file that is already on the printer, only if the person at the screen agrees in a dialog; a refusal, or no answer before the timeout, returns CONFIRMATION_DECLINED. remote_filename is the name printer.upload_status reported (relative to the printer's G-code folder). Moonraker connections only: Elegoo printers start a print with printer.upload start: true, as ElegooSlicer's send dialog does.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+     },
+     "remote_filename": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "remote_filename"
+    ],
+    "type": "object"
+   },
+   "name": "printer.start_print",
+   "read_only": false,
+   "title": "Start print"
+  },
+  {
+   "description": "State of an Elegoo printer (idle, printing, paused, completed, offline, error, ...), the current job (file, progress_pct, elapsed_s, remaining_s), error codes, and, where the printer reports them (cloud-connected CC2 printers), temperatures {nozzle, bed, chamber: {current, target}} and layer {current, total}; null when not reported.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "printer_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "printer_id"
+    ],
+    "type": "object"
+   },
+   "name": "printer.status",
+   "read_only": true,
+   "title": "Printer status"
+  },
+  {
+   "description": "Check that AISlicer reaches a printer connection (printer.list printers, by name), as the Test button of its Connection dialog does. For Elegoo printers see printer.status.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "name": "printer.test",
+   "read_only": true,
+   "title": "Test printer connection"
+  },
+  {
+   "description": "Send a sliced plate's G-code to a printer, as Print plate > Send does, and return a job id at once; follow it with printer.upload_status. Give printer_id for an Elegoo printer (printer.list elegoo_printers; its model must match the selected printer preset), or name for another printer connection (the selected printer preset only). start: true starts the print after the upload, only if the person at the screen agrees in a dialog. The dialog closes after at most 120 s (sooner with a shorter timeout_ms) and no answer counts as No: a refusal or no answer returns CONFIRMATION_DECLINED and the file is uploaded without starting. Elegoo printers only: timelapse, bed_leveling, auto_refill and bed_type (textured or smooth) default to the last choices in ElegooSlicer's send dialog; with a material unit connected, start: true needs slot_map, one {filament: 1-based filament number, slot: label from printer.slots} for every filament the plate uses. filename defaults to the name Export G-code suggests.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "auto_refill": {
+      "type": "boolean"
+     },
+     "bed_leveling": {
+      "type": "boolean"
+     },
+     "bed_type": {
+      "enum": [
+       "textured",
+       "smooth"
+      ],
+      "type": "string"
+     },
+     "filename": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+     },
+     "group": {
+      "maxLength": 255,
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+     },
+     "plate": {
+      "description": "0-based plate index; default: the current plate",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "printer_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+     },
+     "slot_map": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "filament": {
+         "maximum": 64,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "slot": {
+         "maxLength": 8,
+         "minLength": 1,
+         "type": "string"
+        }
+       },
+       "required": [
+        "filament",
+        "slot"
+       ],
+       "type": "object"
+      },
+      "maxItems": 64,
+      "type": "array"
+     },
+     "start": {
+      "default": false,
+      "type": "boolean"
+     },
+     "storage": {
+      "maxLength": 255,
+      "type": "string"
+     },
+     "timelapse": {
+      "type": "boolean"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "printer.upload",
+   "read_only": false,
+   "title": "Upload to printer"
+  },
+  {
+   "description": "State (queued, uploading, starting, finished, error, cancelled), progress and error of an upload job.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "job_id"
+    ],
+    "type": "object"
+   },
+   "name": "printer.upload_status",
+   "read_only": true,
+   "title": "Upload status"
+  },
+  {
+   "description": "The labels of the steps project.undo and project.redo would take, nearest first, as the undo menu shows them. Steps an agent made are named \"AI: <tool>\".",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "project.history",
+   "read_only": true,
+   "title": "Undo history"
+  },
+  {
+   "description": "Start an empty project, as File > New Project does. Refused with CONFLICT while the project or its presets have unsaved changes, unless discard_unsaved is true. Clears the undo history.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "discard_unsaved": {
+      "default": false,
+      "type": "boolean"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "project.new",
+   "read_only": false,
+   "title": "New project"
+  },
+  {
+   "description": "Open a 3MF project, as File > Open Project does (load: all), or add only its objects to the current project (load: geometry_only, one undo step). Opening replaces the current project: refused with CONFLICT while it or its presets have unsaved changes, unless discard_unsaved is true. A project whose printer or filament presets are customized or change G-code is refused with CONFIRMATION_REQUIRED; with trust_project_gcode: true the user is asked on screen and no answer counts as declined.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "discard_unsaved": {
+      "default": false,
+      "type": "boolean"
+     },
+     "load": {
+      "default": "all",
+      "enum": [
+       "all",
+       "geometry_only"
+      ]
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "trust_project_gcode": {
+      "default": false,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "name": "project.open",
+   "read_only": false,
+   "title": "Open project"
+  },
+  {
+   "description": "Redo steps undone with project.undo. Shows the Prepare tab first, where the GUI offers redo.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "steps": {
+      "default": 1,
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "project.redo",
+   "read_only": false,
+   "title": "Redo"
+  },
+  {
+   "description": "Save the project as a 3MF, as File > Save Project (no path) or Save Project As (path) does. Without a path the project's own file is replaced. With a path, an existing file is replaced only with overwrite: true; the path must end in .3mf, be absolute or start with ~/, and lie in the home folder outside hidden folders.",
+   "destructive": true,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "path": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "project.save",
+   "read_only": false,
+   "title": "Save project"
+  },
+  {
+   "description": "The project as the agent addresses it: objects with their parts, instances, transforms, per-object settings and height ranges (objects); what the object list shows (object_list); plates; the selected presets and whether they are modified; the project path and whether it has unsaved changes. Also served as the resource aislicer://project/state.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "include": {
+      "default": "all",
+      "enum": [
+       "objects",
+       "plates",
+       "presets",
+       "all"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "project.state",
+   "read_only": true,
+   "title": "Project state"
+  },
+  {
+   "description": "Undo the latest steps of the model, as Edit > Undo does. Preset edits are not part of the undo history. Shows the Prepare tab first, where the GUI offers undo.",
+   "destructive": false,
+   "idempotent": false,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "steps": {
+      "default": 1,
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "project.undo",
+   "read_only": false,
+   "title": "Undo"
+  },
+  {
+   "description": "PNG picture of the current plate's objects and bed in the 3D view, from a camera preset or a free camera ({eye, target} in mm), framed on the objects. highlight.object_ids draws those objects as selected and the others as not. The user's view and selection are left as they were.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "camera": {
+      "default": "iso",
+      "oneOf": [
+       {
+        "enum": [
+         "iso",
+         "top",
+         "bottom",
+         "front",
+         "rear",
+         "left",
+         "right"
+        ]
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "eye": {
+          "items": {
+           "maximum": 100000,
+           "minimum": -100000,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         },
+         "target": {
+          "items": {
+           "maximum": 100000,
+           "minimum": -100000,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         }
+        },
+        "required": [
+         "eye",
+         "target"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "height": {
+      "default": 768,
+      "maximum": 2048,
+      "minimum": 64,
+      "type": "integer"
+     },
+     "highlight": {
+      "additionalProperties": false,
+      "properties": {
+       "object_ids": {
+        "items": {
+         "description": "Id of the object, as project.state lists it",
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 1000,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "object_ids"
+      ],
+      "type": "object"
+     },
+     "width": {
+      "default": 1024,
+      "maximum": 2048,
+      "minimum": 64,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "render.model",
+   "read_only": true,
+   "title": "Render the plate"
+  },
+  {
+   "description": "PNG picture of one object with one kind of painting drawn as its painting gizmo draws it (supports and seams: enforcers and blockers in the gizmo's colours; color: each filament's colour; fuzzy skin: the painted area), framed on the object, from a camera preset or a free camera. The gizmo is opened only for the picture: an open gizmo is closed, and the selection, camera, visible tab and undo history are left as they were.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "camera": {
+      "default": "iso",
+      "oneOf": [
+       {
+        "enum": [
+         "iso",
+         "top",
+         "bottom",
+         "front",
+         "rear",
+         "left",
+         "right"
+        ]
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "eye": {
+          "items": {
+           "maximum": 100000,
+           "minimum": -100000,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         },
+         "target": {
+          "items": {
+           "maximum": 100000,
+           "minimum": -100000,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         }
+        },
+        "required": [
+         "eye",
+         "target"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "height": {
+      "default": 768,
+      "maximum": 2048,
+      "minimum": 64,
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "supports",
+       "seam",
+       "color",
+       "fuzzy_skin"
+      ]
+     },
+     "object_id": {
+      "description": "Id of the object, as project.state lists it",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "width": {
+      "default": 1024,
+      "maximum": 2048,
+      "minimum": 64,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "object_id",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "name": "render.paint",
+   "read_only": true,
+   "title": "Render an object's painting"
+  },
+  {
+   "description": "PNG picture of the sliced toolpaths of the current plate, optionally only some layers (1-based, inclusive) or heights, coloured by a view type, from a camera preset. The user's view is left as it was.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "camera": {
+      "default": "iso",
+      "oneOf": [
+       {
+        "enum": [
+         "iso",
+         "top",
+         "bottom",
+         "front",
+         "rear",
+         "left",
+         "right"
+        ]
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "eye": {
+          "items": {
+           "maximum": 100000,
+           "minimum": -100000,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         },
+         "target": {
+          "items": {
+           "maximum": 100000,
+           "minimum": -100000,
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         }
+        },
+        "required": [
+         "eye",
+         "target"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "height": {
+      "default": 768,
+      "maximum": 2048,
+      "minimum": 64,
+      "type": "integer"
+     },
+     "layers": {
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "from": {
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+         },
+         "to": {
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "from",
+         "to"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "z_from_mm": {
+          "type": "number"
+         },
+         "z_to_mm": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "z_from_mm",
+         "z_to_mm"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "view_type": {
+      "default": "feature_type",
+      "enum": [
+       "color_print",
+       "fan_speed",
+       "feature_type",
+       "height",
+       "layer_time",
+       "speed",
+       "summary",
+       "temperature",
+       "tool",
+       "volumetric_flow",
+       "width"
+      ]
+     },
+     "width": {
+      "default": 1024,
+      "maximum": 2048,
+      "minimum": 64,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "render.preview",
+   "read_only": true,
+   "title": "Render the sliced preview"
+  },
+  {
+   "description": "Type, JSON Schema of the value, range, enum values, default, tooltip and owning preset of setting keys.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "keys": {
+      "items": {
+       "maxLength": 200,
+       "type": "string"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "keys"
+    ],
+    "type": "object"
+   },
+   "name": "settings.describe",
+   "read_only": true,
+   "title": "Describe settings"
+  },
+  {
+   "description": "The setting keys with unsaved edits in the edited preset of each type, or of one type.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "settings.dirty",
+   "read_only": true,
+   "title": "Unsaved setting edits"
+  },
+  {
+   "description": "Current values of setting keys in the edited presets, including unsaved edits. Printer host credentials are returned as \"<set>\" or \"<empty>\".",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "keys": {
+      "items": {
+       "maxLength": 200,
+       "type": "string"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "type": "array"
+     },
+     "scope": {
+      "description": "The edited preset of a type (the one the settings tab shows); or an object, one of its parts (volume_id) or one of its height ranges (layer_range: [z_min, z_max]), as the object list's settings do. Default: the preset that owns each key.",
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "preset_type": {
+          "enum": [
+           "print",
+           "filament",
+           "printer"
+          ]
+         }
+        },
+        "required": [
+         "preset_type"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "layer_range": {
+          "items": {
+           "maximum": 10000,
+           "minimum": 0,
+           "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+         },
+         "object_id": {
+          "description": "Id of the object, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         },
+         "volume_id": {
+          "description": "Id of the part, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "object_id"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "keys"
+    ],
+    "type": "object"
+   },
+   "name": "settings.get",
+   "read_only": true,
+   "title": "Read settings"
+  },
+  {
+   "description": "Undo unsaved edits of setting keys: the edited preset gets the saved preset's value back, as the settings tab's reset arrow does. With an object scope the keys are removed from the object, part or height range, which then uses the value it inherits, as one undo step.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "keys": {
+      "items": {
+       "maxLength": 200,
+       "type": "string"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "type": "array"
+     },
+     "scope": {
+      "description": "The edited preset of a type (the one the settings tab shows); or an object, one of its parts (volume_id) or one of its height ranges (layer_range: [z_min, z_max]), as the object list's settings do. Default: the preset that owns each key.",
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "preset_type": {
+          "enum": [
+           "print",
+           "filament",
+           "printer"
+          ]
+         }
+        },
+        "required": [
+         "preset_type"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "layer_range": {
+          "items": {
+           "maximum": 10000,
+           "minimum": 0,
+           "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+         },
+         "object_id": {
+          "description": "Id of the object, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         },
+         "volume_id": {
+          "description": "Id of the part, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "object_id"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "keys"
+    ],
+    "type": "object"
+   },
+   "name": "settings.reset",
+   "read_only": false,
+   "title": "Reset settings"
+  },
+  {
+   "description": "Find print, filament and printer setting keys by words in their key, label or tooltip. Use settings.describe for a key's type, range and default.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "limit": {
+      "default": 25,
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "mode": {
+      "description": "Only settings shown up to this mode",
+      "enum": [
+       "simple",
+       "advanced",
+       "expert",
+       "develop"
+      ]
+     },
+     "preset_type": {
+      "enum": [
+       "print",
+       "filament",
+       "printer"
+      ]
+     },
+     "query": {
+      "maxLength": 1000,
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "name": "settings.search",
+   "read_only": true,
+   "title": "Search settings"
+  },
+  {
+   "description": "Change settings of the edited print, filament or printer preset, as typing them in the settings tab would: the preset becomes modified (unsaved). The whole batch is validated first; nothing changes when any value is rejected. Values take the JSON form settings.describe shows, or Orca's text form as a string. Settings that run code (post_process, *_gcode) need the user's confirmation on screen. To undo, call again with the returned previous values. With an object scope the settings go to the object, part or height range instead (the keys the object list's Add Settings offers), as one undo step.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "dry_run": {
+      "default": false,
+      "type": "boolean"
+     },
+     "scope": {
+      "description": "The edited preset of a type (the one the settings tab shows); or an object, one of its parts (volume_id) or one of its height ranges (layer_range: [z_min, z_max]), as the object list's settings do. Default: the preset that owns each key.",
+      "oneOf": [
+       {
+        "additionalProperties": false,
+        "properties": {
+         "preset_type": {
+          "enum": [
+           "print",
+           "filament",
+           "printer"
+          ]
+         }
+        },
+        "required": [
+         "preset_type"
+        ],
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "layer_range": {
+          "items": {
+           "maximum": 10000,
+           "minimum": 0,
+           "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+         },
+         "object_id": {
+          "description": "Id of the object, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         },
+         "volume_id": {
+          "description": "Id of the part, as project.state lists it",
+          "minimum": 0,
+          "type": "integer"
+         }
+        },
+        "required": [
+         "object_id"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     },
+     "values": {
+      "maxProperties": 500,
+      "minProperties": 1,
+      "type": "object"
+     }
+    },
+    "required": [
+     "values"
+    ],
+    "type": "object"
+   },
+   "name": "settings.set",
+   "read_only": false,
+   "title": "Change settings"
+  },
+  {
+   "description": "Stop the running slicing job, as the Cancel button of the slicing progress does, and return its final status once it has stopped.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "slice.cancel",
+   "read_only": false,
+   "title": "Cancel slicing"
+  },
+  {
+   "description": "Compare two exported G-code files (export.gcode writes them): print time, layers and filament use with the differences b - a, and the settings that differ between them, from the settings each file records. keys names the settings to compare; by default those that change time, material use and strength.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "a": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "b": {
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
+     },
+     "keys": {
+      "items": {
+       "maxLength": 64,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ],
+    "type": "object"
+   },
+   "name": "slice.compare",
+   "read_only": true,
+   "title": "Compare two slices"
+  },
+  {
+   "description": "Printability, warnings, print time, filament use and layer count of a sliced plate.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "plate": {
+      "description": "0-based plate index; default: the current plate",
+      "maximum": 1000,
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "slice.result",
+   "read_only": true,
+   "title": "Slicing result"
+  },
+  {
+   "description": "Slice a plate, as the Slice button does, or every plate (plate: \"all\"), as Slice all does, and return at once with a job id. Follow it with slice.wait or slice.status. An already sliced, unchanged plate finishes immediately.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "plate": {
+      "oneOf": [
+       {
+        "description": "0-based plate index; default: the current plate",
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "const": "all"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "name": "slice.start",
+   "read_only": false,
+   "title": "Start slicing"
+  },
+  {
+   "description": "State (running, finished, cancelled, error), progress and status text of the latest slicing job.",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "slice.status",
+   "read_only": true,
+   "title": "Slicing status"
+  },
+  {
+   "description": "Wait until the slicing job ends and return its final status, with the slice.result payload when it finished (result), or for a slice of all plates every plate's (results; an empty plate shows sliced: false).",
+   "destructive": false,
+   "idempotent": true,
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job_id": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "default": 600000,
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "name": "slice.wait",
+   "read_only": true,
+   "title": "Wait for slicing"
+  }
+ ]
+}

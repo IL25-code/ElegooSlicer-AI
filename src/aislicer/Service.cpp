@@ -59,6 +59,12 @@ std::string socket_path()
     // Pipe names share one namespace for all sessions, so the user's SID makes the name per user.
     // ElegooSlicer AI: its own pipe name, so it can run next to AISlicer.
     return R"(\\.\pipe\elegooslicerai-)" + boost::nowide::narrow(win::current_user_sid());
+#elif defined(__APPLE__)
+    // macOS has no XDG_RUNTIME_DIR. From HOME, not data_dir(): aislicer-mcp must find the same path.
+    const std::string home = env("HOME");
+    if (home.empty())
+        throw std::runtime_error("HOME is not set; set AISLICER_SOCKET to choose the socket path");
+    return home + "/Library/Application Support/ElegooSlicerAI/aislicer/rpc.sock";
 #else
     const std::string runtime = env("XDG_RUNTIME_DIR");
     if (runtime.empty())

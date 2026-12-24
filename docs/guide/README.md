@@ -23,10 +23,12 @@ More detail:
 3. On the **Connect AI apps** page, keep the apps you want checked. See section 4.
 4. Finish. The Start menu and desktop now have **ElegooSlicer AI**.
 
+On a Mac: [Mac install](../../README.md#macos).
+
 ## 2. First start
 
-ElegooSlicer AI keeps its own settings in `%APPDATA%\ElegooSlicerAI`. It does not share presets or
-printers with the official ElegooSlicer. On the first start the setup wizard asks for your printers
+ElegooSlicer AI keeps its own settings in `%APPDATA%\ElegooSlicerAI` (on a Mac:
+`~/Library/Application Support/ElegooSlicerAI`). It does not share presets or printers with the official ElegooSlicer. On the first start the setup wizard asks for your printers
 and filaments, as ElegooSlicer does. Add your Elegoo printers as you would in ElegooSlicer.
 
 ## 3. Turn on the AI connection
@@ -58,6 +60,13 @@ Pick one way per app:
   Apps: `claude-code`, `codex`, `antigravity`, `gemini`, `cursor`, `vscode`, `claude-desktop`.
   `--detect` lists the apps found. `--unregister <app>` removes the entry.
 
+  On a Mac use this way for every app except Claude Desktop
+  ([by hand](mcp-connector.md#claude-desktop-on-a-mac)):
+
+  ```bash
+  "/Applications/ElegooSlicer AI.app/Contents/MacOS/aislicer-mcp" --register claude-code
+  ```
+
 Restart an AI app that was open, so it loads the new server.
 
 To check: ask the AI app *"Run aislicer_status."* It says whether the slicer is reachable.
@@ -88,15 +97,16 @@ It also reads a slicing knowledge base (warping, stringing, overhangs, strength,
   with custom G-code.
 - There are no pause, resume or stop tools. Use the printer or the slicer's Device tab for that.
 - It cannot start a file that is already on an Elegoo printer. It uploads a new file and starts that.
-- It only reads and writes files in your user folder. It cannot touch the slicer's settings folder
-  or hidden folders such as `.ssh`. It does not overwrite a file unless asked to.
+- It only reads and writes files in your user folder. It cannot touch the slicer's settings folder,
+  `AppData` (on a Mac `~/Library`) or hidden folders such as `.ssh`. It does not overwrite a file unless asked to.
 - Any other dialog that opens while the AI works is answered No or Cancel, never Yes.
 
 ## 7. Privacy
 
-- The connection is local. The slicer listens only on this computer, and only your Windows account
+- The connection is local. The slicer listens only on this computer, and only your user account
   can connect.
-- The adapter proves itself with a random token in `%APPDATA%\ElegooSlicerAI\aislicer\mcp_token`.
+- The adapter proves itself with a random token in `%APPDATA%\ElegooSlicerAI\aislicer\mcp_token`
+  (Mac: `~/Library/Application Support/ElegooSlicerAI/aislicer/mcp_token`).
   Only your account can read that file. Treat it like a password.
 - The HTTP port is off by default (0). When on, it answers only on `127.0.0.1`, needs the token,
   and refuses calls from web pages.
@@ -110,8 +120,9 @@ It also reads a slicing knowledge base (warping, stringing, overhangs, strength,
 **aislicer_status says the slicer is not reachable.**
 - Start ElegooSlicer AI.
 - Check that **AI agent connection (MCP)** is on, and restart the slicer after turning it on.
-- The slicer and the AI app must run under the same Windows account.
-- Then ask the AI to run aislicer_status again. The other tools appear once it is reachable.
+- The slicer and the AI app must run under the same user account.
+- Then ask the AI to run aislicer_status again. The other tools are always listed, but only work once
+  it is reachable.
 
 **The tools show up twice.** Two servers point to the slicer.
 - Claude Desktop: use the extension only. Remove any `"elegooslicer-ai"` entry under `mcpServers`
@@ -124,6 +135,9 @@ It also reads a slicing knowledge base (warping, stringing, overhangs, strength,
 is still running it. Close the AI apps (Claude Code, Codex, Cursor, VS Code, and the like), then
 click **Retry**. Close them before you update or uninstall.
 
+**macOS blocks the app at its first start.** It has no Apple certificate. Allow it once, as in step 3
+of the [Mac install](../../README.md#macos).
+
 **The print dialog did not appear.** Look for it in the slicer window; it may be behind other
 windows. After 120 seconds it counts as No. The AI is told not to retry a No without asking you.
 
@@ -133,7 +147,7 @@ windows. After 120 seconds it counts as No. The AI is told not to retry a No wit
 installer added to your AI apps, then the program. Remove the Claude Desktop extension in Claude
 Desktop under **Settings > Extensions**. Your settings in `%APPDATA%\ElegooSlicerAI` stay; delete
 that folder by hand to remove them. The official ElegooSlicer is not affected. Details:
-[install.md](install.md).
+[install.md](install.md). On a Mac: see the [Mac install](../../README.md#macos).
 
 ## 10. For developers
 

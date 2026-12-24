@@ -5,7 +5,8 @@ Every change ElegooSlicer AI makes to files that come from the official ElegooSl
 from AISlicer (OrcaSlicer 2.6, ElegooSlicerAI `2a164fbcd1`). Everything else lives in new files
 (`src/aislicer/`, `tests/aislicer/`, `tools/aislicer-mcp/`, `tools/connector/`, `docs/plan/`,
 `docs/guide/`, `scripts/build_windows.sh`, `scripts/package_windows.ps1`, `scripts/check_upstream_hooks.py`, `resources/images/ElegooSlicerAI*`,
-`resources/web/image/ElegooSlicerAI_logo.png`).
+`resources/web/image/ElegooSlicerAI_logo.png`; for macOS `scripts/build_macos.sh`,
+`.github/workflows/macos.yml`, `resources/ElegooSlicerAI.icns`).
 When merging a new ElegooSlicer release, these are the only places that can conflict; each change carries
 an `AISlicer` comment (`// AISlicer`, `# AISlicer`, `; AISlicer`, `REM AISlicer`) on or next to it
 (`package.nsi`: one per block; `localization/i18n/list.txt` has no comments, its lines name `src/aislicer`).
@@ -40,7 +41,8 @@ marker left (or fewer than at `--ref`, or conflict markers), or `GLCanvas3D::ren
 | `src/CMakeLists.txt` | `OUTPUT_NAME` `elegoo-ai-slicer` | Own exe name, so neither installer finds or closes the other app |
 | `src/dev-utils/platform/msw/ElegooSlicer.rc.in`, `src/slic3r/Utils/Process.cpp` | `elegoo-ai-slicer.exe` (`OriginalFilename`, the exe a new instance starts) | Same |
 | `src/dev-utils/platform/msw/ElegooSlicer.rc.in`, `package.nsi` | exe icon, installer and uninstaller icons (`MUI_ICON`, `MUI_UNICON`) and the shortcuts' icon: `resources/images/ElegooSlicerAI.ico` | The owner's logo (master `resources/images/ElegooSlicerAI.png`, 1024 px; also the `.mcpb` icon `tools/connector/icon.png`, 512 px). The window and taskbar icon come from the exe |
-| `src/slic3r/GUI/GUI_App.cpp`, `src/slic3r/GUI/AboutDialog.cpp`, `src/slic3r/GUI/MsgDialog.cpp`, `src/slic3r/GUI/UpdateDialogs.cpp`, `src/slic3r/GUI/ReleaseNote.cpp`, `resources/web/guide/1/index.html`, `CMakeLists.txt` | in-app logos: splash `ElegooSlicerAI_splash(_dark).png` (`load_png` instead of `load_svg`); About picture `ElegooSlicerAI_about.png` and the version labels' background `wxColour(4,11,39)` (its navy); Portions-copyright window icon `ElegooSlicerAI.ico`; message, config-update, release-note and update dialogs `ElegooSlicerAI_192px.png`; error dialog `ElegooSlicerAI_192px_grayscale.png`; first-run setup page `resources/web/image/ElegooSlicerAI_logo.png`; `CPACK_PACKAGE_ICON` `ElegooSlicerAI.ico` | The owner's logo everywhere on Windows (made from the master with Pillow, text in Segoe UI Bold). Not changed: code that is never called (`ConfigWizard`, `SysInfoDialog`, `AboutDialogLogo`, `TroubleshootDialog`, `web/homepage`), Bambu-printer dialogs (`AmsMappingPopup.cpp` and others), Mac/Linux icons, Elegoo's printer web pages |
+| `src/slic3r/GUI/GUI_App.cpp`, `src/slic3r/GUI/AboutDialog.cpp`, `src/slic3r/GUI/MsgDialog.cpp`, `src/slic3r/GUI/UpdateDialogs.cpp`, `src/slic3r/GUI/ReleaseNote.cpp`, `resources/web/guide/1/index.html`, `CMakeLists.txt` | in-app logos: splash `ElegooSlicerAI_splash(_dark).png` (`load_png` instead of `load_svg`); About picture `ElegooSlicerAI_about.png` and the version labels' background `wxColour(4,11,39)` (its navy); Portions-copyright window icon `ElegooSlicerAI.ico`; message, config-update, release-note and update dialogs `ElegooSlicerAI_192px.png`; error dialog `ElegooSlicerAI_192px_grayscale.png`; first-run setup page `resources/web/image/ElegooSlicerAI_logo.png`; `CPACK_PACKAGE_ICON` `ElegooSlicerAI.ico` | The owner's logo everywhere on Windows (made from the master with Pillow, text in Segoe UI Bold). Not changed: code that is never called (`ConfigWizard`, `SysInfoDialog`, `AboutDialogLogo`, `TroubleshootDialog`, `web/homepage`), Bambu-printer dialogs (`AmsMappingPopup.cpp` and others), Linux icons, Elegoo's printer web pages |
+| `cmake/modules/MacOSXBundleInfo.plist.in`, `CMakeLists.txt`, `src/CMakeLists.txt` | macOS: bundle id `io.github.il25-code.elegooslicer-ai`, name `ElegooSlicer AI`, icon `ElegooSlicerAI.icns` (from the master, with ffmpeg). The bundle in the build tree is still `ElegooSlicer.app`; `scripts/build_macos.sh` renames its copy | macOS tells apps apart by bundle id: installs next to the official app |
 | `CMakeLists.txt` | installs `aislicer-mcp.exe` and `ElegooSlicer-AI.mcpb` (OPTIONAL) | The installer ships the MCP adapter and the Claude Desktop extension |
 | `CMakeLists.txt` | CPack exe name `elegoo-ai-slicer` (`CPACK_NSIS_INSTALLED_ICON_NAME`, `CPACK_PACKAGE_EXECUTABLES`, `CPACK_CREATE_DESKTOP_LINKS`) | Same as the exe name; the release installer is `package.nsi`, not CPack |
 | `.gitattributes` | `*.sh text eol=lf` | `scripts/build_windows.sh` runs in Git Bash also from a CRLF checkout (`core.autocrlf=true`) |
@@ -158,15 +160,16 @@ These upstream behaviours are used as they are:
 Upstream files the Windows build and installer do not use, deleted for the first release (owner's
 choice, 2026-12-08: a merge that changes one of them shows a modify/delete conflict; keep the
 deletion). The check script accepts these deletions and fails if one comes back. A path ending in `/`
-is a folder. Builds use `scripts/build_windows.sh` and `scripts/package_windows.ps1` instead of Elegoo's
-scripts. Nothing under `src/`, `deps/`, `deps_src/`, `cmake/`, `resources/` or `localization/` is deleted.
+is a folder: all of Elegoo's files in it (our own, like `.github/workflows/macos.yml`, may be there).
+Builds use `scripts/build_windows.sh`, `scripts/package_windows.ps1` and `scripts/build_macos.sh` instead
+of Elegoo's scripts. Nothing under `src/`, `deps/`, `deps_src/`, `cmake/`, `resources/` or `localization/` is deleted.
 
 | Path | Why |
 |---|---|
 | `.github/` | Elegoo/Orca CI, bots and issue forms: macOS/Linux builds, scripts deleted here, secrets this repo does not have, Elegoo's issue links; `dependabot.yml` |
 | `build_release_windows.bat`, `scripts/get_windows_sdk.bat`, `scripts/upload_sentry_pdbs.py`, `tools/7z.exe` | Elegoo's Windows build (signing, Sentry upload, deps zip); replaced by our two scripts |
 | `build_release.bat`, `build_release_vs.bat`, `build_release_vs2022.bat` | Older OrcaSlicer Windows build scripts |
-| `build_linux.sh`, `build_flatpak.sh`, `build_release_macos.sh`, `pack_macos.sh` | Linux and macOS builds |
+| `build_linux.sh`, `build_flatpak.sh`, `build_release_macos.sh`, `pack_macos.sh` | Linux and macOS builds; macOS uses `scripts/build_macos.sh` |
 | `scripts/linux.d/`, `scripts/flatpak/`, `scripts/build_flatpak_with_docker.sh`, `scripts/appimage_lib_policy.sh`, `scripts/check_appimage_libs.sh`, `scripts/disable_validation.entitlements` | Linux (AppImage, Flatpak) and macOS packaging |
 | `scripts/msix/` | Microsoft Store package of OrcaSlicer |
 | `scripts/Dockerfile`, `scripts/DockerBuild.sh`, `scripts/DockerRun.sh`, `scripts/.dockerignore`, `.dockerignore`, `.devcontainer/` | Linux containers |

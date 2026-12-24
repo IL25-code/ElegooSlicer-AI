@@ -190,7 +190,8 @@ if (APPLE)
         set(CMAKE_INSTALL_RPATH @executable_path/../Frameworks)
         set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
     endif()
-    SET(CMAKE_XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.elegoo3d.elegoo-slicer")
+    # AISlicer: own bundle id, as in cmake/modules/MacOSXBundleInfo.plist.in
+    SET(CMAKE_XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "io.github.il25-code.elegooslicer-ai")
     # SET(CMAKE_XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.softfever3d.orca-slicer")
     
     # Disable automatic code signing by Xcode (we sign manually in pack_macos.sh)

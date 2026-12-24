@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Builds ElegooSlicer AI for macOS with scripts/build_macos.sh, starts it and runs the tests.
+# The .dmg files are under "Artifacts" on the run's page (needs a GitHub sign-in).
+# Runs on a push to the branch macos-build, or by hand once this file is on the default branch.
+name: macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # with pipefail, for the "| tee" below
+
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    runs-on: macos-15 # Apple Silicon; x86_64 is cross-compiled, as Elegoo and OrcaSlicer do
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools
+        run: |
+          brew install automake texinfo libtool pkgconf yasm nasm gettext ninja
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Free disk space
+        run: |
+          df -h /
+          if [ "$(df -g / | awk 'NR == 2 { print $4 }')" -lt 40 ]; then
+            # Only the selected Xcode is needed
+            xcode=$(basename "$(cd "$(xcode-select -p)/../.." && pwd -P)")
+            sudo find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' ! -name "$xcode" -exec rm -rf {} +
+            df -h /
+          fi
+
+      # elegoolink's installed CMake files name Agora's frameworks in its source folder, so that is kept too.
+      - name: Restore the dependencies
+        id: deps
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            deps/build/${{ matrix.arch }}/ElegooSlicer_dep
+            deps/build/${{ matrix.arch }}/dep_elegoolink-prefix/src/dep_elegoolink/thirdparty
+          # Change v1 when the flags in scripts/build_macos.sh that the dependencies use change.
+          key: macos-deps-v1-${{ matrix.arch }}-${{ hashFiles('deps/**') }}
+
+      - name: Build the dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          bash scripts/build_macos.sh deps "$ARCH" 2>&1 | tee deps.log
+          find "deps/build/$ARCH" -mindepth 1 -maxdepth 1 ! -name ElegooSlicer_dep ! -name dep_elegoolink-prefix -exec rm -rf {} +
+
+      - name: Save the dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            deps/build/${{ matrix.arch }}/ElegooSlicer_dep
+            deps/build/${{ matrix.arch }}/dep_elegoolink-prefix/src/dep_elegoolink/thirdparty
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Test the MCP bridge
+        if: matrix.arch == 'arm64'
+        working-directory: tools/aislicer-mcp
+        run: cargo test --locked 2>&1 | tee ../../bridge.log
+
+      - name: Build the app
+        run: bash scripts/build_macos.sh app "$ARCH" 2>&1 | tee app.log
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v7
+        with:
+          name: ElegooSlicer_AI_Mac_${{ matrix.arch }}
+          path: build/${{ matrix.arch }}/*.dmg
+          if-no-files-found: error
+
+      - name: Start the app
+        run: |
+          mkdir -p shots
+          exec > >(tee start.log) 2>&1
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "build/$ARCH"/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/ElegooSlicer AI.app" /Applications/
+          bin="/Applications/ElegooSlicer AI.app/Contents/MacOS"
+          data="$HOME/Library/Application Support/ElegooSlicerAI"
+          lipo -archs "$bin/ElegooSlicer"
+          lipo -archs "$bin/aislicer-mcp"
+          if [ "$ARCH" = x86_64 ]; then
+            arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+
+          echo "First start, new profile: the setup wizard opens"
+          "$bin/ElegooSlicer" &
+          pid=$!
+          sleep 60
+          screencapture -x shots/first-start.png || true
+          kill -0 $pid || { echo "error: the app quit during its first start"; exit 1; }
+          kill -9 $pid; wait $pid || true
+
+          echo "Second start, printer already chosen, MCP on: the bridge must reach it at the default paths"
+          rm -rf "$data"
+          mkdir -p "$data"
+          echo '{"app": {"version": "1.5.3.5"}, "models": [{"vendor": "Elegoo", "model": "Elegoo Centauri Carbon 2", "nozzle_diameter": "0.4"}], "presets": {"machine": "Elegoo Centauri Carbon 2 0.4 nozzle"}}' > "$data/ElegooSlicerAI.conf"
+          AISLICER_MCP=1 "$bin/ElegooSlicer" &
+          pid=$!
+          for _ in $(seq 90); do [ -S "$data/aislicer/rpc.sock" ] && break; kill -0 $pid || break; sleep 2; done
+          sleep 5
+          screencapture -x shots/main-window.png || true
+          { printf '%s\n' \
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+              '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+              '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"aislicer_status","arguments":{}}}'
+            sleep 15; } | "$bin/aislicer-mcp" > mcp.log
+          kill -0 $pid || { echo "error: the app quit during its second start"; exit 1; }
+          kill -9 $pid; wait $pid || true
+          grep -q '"connected":true' mcp.log || { echo "error: the bridge did not reach the app"; cat mcp.log; exit 1; }
+          echo "The bridge reached the app"
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-${{ matrix.arch }}
+          path: |
+            shots/
+            *.log
+            ~/Library/Application Support/ElegooSlicerAI/log/
+            ~/Library/Logs/DiagnosticReports/
+
+      - name: Test the app
+        if: matrix.arch == 'arm64' && !cancelled()
+        run: |
+          [ -d "build/$ARCH/dmg" ] || exit 0 # not built: that error is already shown
+          bash scripts/build_macos.sh tests "$ARCH" 2>&1 | tee tests.log
+
+      - name: Show the errors on the run's page
+        if: failure()
+        run: |
+          # Reading a log needs a sign-in, reading annotations does not. GitHub shows 10 per step.
+          grep -hE -A3 'error:|CMake Error|Undefined symbols|^ld: |\*\*\* |FAILED|Failed' ./*.log | awk '!seen[$0]++' | head -250 > errors.txt || true
+          [ -s errors.txt ] || tail -n 60 ./*.log > errors.txt || true
+          split -l 28 errors.txt part_
+          for f in $(ls part_* | head -9); do
+            echo "::error title=Build output::$(head -c 3800 "$f" | perl -pe 's/%/%25/g; s/\r//g; s/\n/%0A/g')"
+          done

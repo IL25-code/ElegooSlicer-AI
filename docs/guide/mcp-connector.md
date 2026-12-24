@@ -3,10 +3,11 @@
 ElegooSlicer AI has an MCP server built in. An AI app connects to it through the small adapter
 `aislicer-mcp.exe`, which the installer puts next to the slicer, in
 `C:\Program Files\ElegooSlicerAI\` (installing: [install.md](install.md); the whole path from install to
-printing: [README.md](README.md)).
+printing: [README.md](README.md)). On a Mac it is inside the app:
+`/Applications/ElegooSlicer AI.app/Contents/MacOS/aislicer-mcp`.
 
 **First, in ElegooSlicer AI:** Preferences → General → Features → turn on **AI agent connection
-(MCP)**, then restart the slicer. Only your own Windows user account can connect.
+(MCP)**, then restart the slicer. Only your own user account can connect.
 
 | App | How it connects | Section |
 |---|---|---|
@@ -18,6 +19,8 @@ printing: [README.md](README.md)).
 ---
 
 ## Claude Desktop
+
+This extension is for Windows. On a Mac: [Claude Desktop on a Mac](#claude-desktop-on-a-mac).
 
 The extension `ElegooSlicer-AI.mcpb` carries its own copy of the adapter, so updating the slicer
 never touches the copy Claude Desktop runs. It is in `C:\Program Files\ElegooSlicerAI\` once the
@@ -51,12 +54,33 @@ say why.
 > claude.ai are called from Anthropic's servers, so they need a public HTTPS address. The slicer
 > only listens on this computer, so use the extension.
 
+## Claude Desktop on a Mac
+
+In Claude Desktop open **Settings** → **Developer** → **Edit Config**, add this to
+`claude_desktop_config.json`, and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "elegooslicer": {
+      "command": "/Applications/ElegooSlicer AI.app/Contents/MacOS/aislicer-mcp"
+    }
+  }
+}
+```
+
 ## Claude Code
 
 The installer's Connect AI apps page does this for you. By hand:
 
 ```powershell
 claude mcp add --scope user elegooslicer -- "C:\Program Files\ElegooSlicerAI\aislicer-mcp.exe"
+```
+
+On a Mac:
+
+```bash
+claude mcp add --scope user elegooslicer -- "/Applications/ElegooSlicer AI.app/Contents/MacOS/aislicer-mcp"
 ```
 
 `--scope user` makes it available in every folder; without it, only in the current one.
@@ -72,6 +96,8 @@ For apps that only take a URL. Off by default.
    ```powershell
    Get-Content "$env:APPDATA\ElegooSlicerAI\aislicer\mcp_token"
    ```
+
+   On a Mac: `cat ~/Library/Application\ Support/ElegooSlicerAI/aislicer/mcp_token`
 
 3. Add the server with the URL and the token:
 
@@ -105,7 +131,8 @@ Ask Claude: *"Run aislicer_status."* It answers whether the slicer is reachable.
 
 - ElegooSlicer AI isn't running, or **AI agent connection (MCP)** is off (it applies after a
   restart).
-- Then start the slicer and ask again: the other tools appear once it is reachable.
+- Then start the slicer and ask again. The other tools are always listed, but only work once it is
+  reachable; until then they answer that the slicer has to be started.
 
 Then try: *"Import Documents\test.stl, slice it and tell me the print time."* Starting a print
 always shows a Yes/No dialog in the slicer window first.

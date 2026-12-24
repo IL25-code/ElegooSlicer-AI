@@ -39,6 +39,11 @@ def is_listed_deletion(path, deleted):
     return any(path == d or (d.endswith('/') and path.startswith(d)) for d in deleted)
 
 
+def came_back(deleted_path, upstream_files, exists=os.path.exists):
+    """Upstream files under a listed deletion that are present; our own files in such a folder are fine."""
+    return [f for f in upstream_files if is_listed_deletion(f, {deleted_path}) and exists(f)]
+
+
 def function_body(src, signature):
     """Text of the function from signature to its closing brace, or None."""
     # shortcut: counts braces without skipping strings/comments; fine for render(), upgrade if a brace in a string breaks it.
@@ -74,6 +79,10 @@ def self_test():
     assert dels == {'sandboxes/', 'Build.PL'}
     assert is_listed_deletion('sandboxes/a/b.cpp', dels) and is_listed_deletion('Build.PL', dels)
     assert not is_listed_deletion('sandboxes.txt', dels) and not is_listed_deletion('x.cpp', dels)
+    present = {'.github/ours.yml', '.github/bot.yml', 'Build.PL'}.__contains__
+    assert came_back('.github/', ['.github/ci.yml', 'x.cpp'], present) == []
+    assert came_back('.github/', ['.github/ci.yml', '.github/bot.yml'], present) == ['.github/bot.yml']
+    assert came_back('Build.PL', ['Build.PL'], present) == ['Build.PL']
     assert markers(b'// AISlicer: x\n# aislicer') == 2
     assert SYNC_RE.search(b'// GLCanvas3D::render() body hash: 0123456789ab').group(1) == b'0123456789ab'
     print('self-test passed')
@@ -110,8 +119,8 @@ def main():
     for d in sorted(deleted):
         if not any(is_listed_deletion(f, {d}) for f in in_base):
             fails.append(f'{d}: listed as deleted but not an upstream file at {base}')
-        elif os.path.exists(d.rstrip('/')):
-            fails.append(f'{d}: listed as deleted but present (did a merge bring it back?)')
+        elif back := came_back(d, in_base):
+            fails.append(f'{d}: listed as deleted but {min(back)} is present (did a merge bring it back?)')
 
     listed = sorted(p for p in doc if p in in_base or os.path.isfile(p))
     for f in listed:

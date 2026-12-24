@@ -154,6 +154,7 @@ ElegooSlicer may run). One build at a time (RAM).
 ```bash
 scripts/build_windows.sh > build/build.log 2>&1   # configure + build, Release; MP=4 JOBS=1 (RAM)
 cd build && ctest -C Release -L AISlicer      # VS BuildTools ctest, not Strawberry's; 92 tests today
+# a tool changed? rewrite the adapter's copy of the list first (tools/aislicer-mcp/README.md)
 cd ../tools/aislicer-mcp && cargo test && cargo clippy --all-targets   # never cargo fmt
 ```
 

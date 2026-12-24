@@ -336,15 +336,23 @@ async fn client_cancellation_reaches_core() {
 }
 
 #[tokio::test]
-async fn without_core_only_status_is_listed() {
+async fn without_core_all_tools_are_listed_and_calls_say_start_the_slicer() {
     let dir = temp_dir("nocore");
     let token = dir.join("mcp_token");
     write_file(&token, TOKEN, 0o600);
     let mut c = Client::start(&dir.join("absent.sock"), &token).await;
     let list = c.call(2, "tools/list", json!({})).await;
-    assert_eq!(tool_names(&list), ["aislicer_status"]);
+    let names = tool_names(&list);
+    for name in ["aislicer_status", "model_import", "project_state", "slice_start"] {
+        assert!(names.iter().any(|n| n == name), "{name} missing: {names:?}");
+    }
+    let import = list["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "model_import").unwrap();
+    assert!(import["inputSchema"]["properties"].is_object(), "{import}");
+
     let status = c.call(3, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
     assert_eq!(error_payload(&status)["connected"], false);
+    let call = c.call(4, "tools/call", json!({"name": "project_state", "arguments": {}})).await;
+    assert!(error_payload(&call)["hint"].as_str().unwrap().contains("start it"), "{call}");
 }
 
 #[tokio::test]
@@ -373,19 +381,32 @@ async fn late_core_start_is_picked_up_by_status() {
     let token = dir.join("mcp_token");
     write_file(&token, TOKEN, 0o600);
     let mut c = Client::start(&socket, &token).await;
-    assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
+    let offline = tool_names(&c.call(2, "tools/list", json!({})).await);
+    assert!(!offline.iter().any(|n| n == "debug_tools_changed"), "{offline:?}");
 
     let (tx, _rx) = mpsc::unbounded_channel();
     tokio::spawn(mock_core(Listener::bind(&socket), tx));
-    let (status, notes) = c.call_collect(3, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
+    status_sends_list_changed(&mut c, 3).await;
+    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 7, "the running core's own list wins");
+}
+
+/// Calls `aislicer_status` with the core running and checks that the client is told to reload the tools.
+async fn status_sends_list_changed(c: &mut Client, id: u64) {
+    let (status, notes) = c.call_collect(id, "tools/call", json!({"name": "aislicer_status", "arguments": {}})).await;
     assert_eq!(status["result"]["structuredContent"]["connected"], true, "{status}");
-    let changed = if notes.iter().any(|n| n["method"] == "notifications/tools/list_changed") {
-        true
-    } else {
-        c.next().await["method"] == "notifications/tools/list_changed"
-    };
-    assert!(changed, "no tools/list_changed after connecting");
-    assert_eq!(tool_names(&c.call(4, "tools/list", json!({})).await).len(), 7);
+    let changed = notes.iter().any(|n| n["method"] == "notifications/tools/list_changed")
+        || c.next().await["method"] == "notifications/tools/list_changed";
+    assert!(changed, "no tools/list_changed from aislicer_status");
+}
+
+#[tokio::test]
+async fn status_sends_list_changed_when_already_connected() {
+    let (socket, token, _) = setup("connected").await;
+    let mut c = Client::start(&socket, &token).await;
+    // The resource read opens the connection, so the status call finds it open.
+    let read = c.call(2, "resources/read", json!({"uri": "aislicer://project/state"})).await;
+    assert!(read.get("error").is_none(), "{read}");
+    status_sends_list_changed(&mut c, 3).await;
 }
 
 #[tokio::test]
@@ -462,7 +483,22 @@ async fn wrong_token_is_refused() {
     let bad = token.with_file_name("bad_token");
     write_file(&bad, "wrong", 0o600);
     let mut c = Client::start(&socket, &bad).await;
-    assert_eq!(tool_names(&c.call(2, "tools/list", json!({})).await), ["aislicer_status"]);
+    let names = tool_names(&c.call(2, "tools/list", json!({})).await);
+    assert!(!names.iter().any(|n| n == "debug_tools_changed"), "the core's list needs the token: {names:?}");
+    assert!(names.iter().any(|n| n == "model_import"), "{names:?}");
+    let call = c.call(3, "tools/call", json!({"name": "model_import", "arguments": {"paths": []}})).await;
+    let err = error_payload(&call);
+    assert!(err["message"].as_str().unwrap().contains("unauthorized"), "{call}");
+    assert!(err["hint"].as_str().unwrap().starts_with("If ElegooSlicer AI is not running"), "it is running here: {call}");
+}
+
+#[tokio::test]
+async fn bundled_tool_an_older_core_lacks_is_a_model_visible_error() {
+    let (socket, token, _) = setup("older").await;
+    let mut c = Client::start(&socket, &token).await;
+    // In tools.json, but the mock core does not describe it.
+    let call = c.call(2, "tools/call", json!({"name": "project_state", "arguments": {}})).await;
+    assert!(error_payload(&call)["message"].as_str().unwrap().contains("has no tool project_state"), "{call}");
 }
 
 #[tokio::test]

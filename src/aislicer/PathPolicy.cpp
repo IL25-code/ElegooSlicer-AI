@@ -7,6 +7,9 @@
 #include <boost/filesystem/operations.hpp>
 
 #include <boost/filesystem/path.hpp>
+#ifdef __APPLE__
+#include <boost/algorithm/string/case_conv.hpp>
+#endif
 #include <cstdlib>
 #include <string>
 
@@ -81,7 +84,14 @@ bool is_device_name(const fs::path& part)
 }
 #else
 fs::path plain(const fs::path& p) { return p; }
+#ifdef __APPLE__
+// Mac disks ignore letter case by default.
+// shortcut: ASCII letters only, enough for ~/Library and the default data folder in it; a --datadir elsewhere
+// with other letters in its name needs CFStringFold.
+fs::path fold(const fs::path& p) { return fs::path(boost::algorithm::to_lower_copy(p.string())); }
+#else
 const fs::path& fold(const fs::path& p) { return p; }
+#endif
 const fs::path& long_names(const fs::path& p) { return p; }
 #endif
 
@@ -128,6 +138,11 @@ void require_allowed(const PathPolicy& policy, const fs::path& resolved_path, co
     if (allowed && *rel.begin() == "APPDATA")
         allowed = false;
     const std::string hidden = " without its hidden (dot) folders and AppData";
+#elif defined(__APPLE__)
+    // The same for Mac programs: ~/Library.
+    if (allowed && *rel.begin() == "library")
+        allowed = false;
+    const std::string hidden = " without its hidden (dot) folders and Library";
 #else
     const std::string hidden = " without its hidden (dot) folders";
 #endif

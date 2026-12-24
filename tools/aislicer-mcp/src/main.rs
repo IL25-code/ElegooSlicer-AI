@@ -25,6 +25,7 @@ header Authorization: Bearer <token> with the token from the token file below.
 Environment:
   AISLICER_SOCKET      core socket (default $XDG_RUNTIME_DIR/elegooslicerai/rpc.sock)
   AISLICER_TOKEN_FILE  auth token file (default ~/.config/ElegooSlicerAI/aislicer/mcp_token)
+On macOS both are in ~/Library/Application Support/ElegooSlicerAI/aislicer by default.
 
 --detect lists the AI apps found for this user; --register adds this program as MCP server
 elegooslicer to an app's user config, --unregister removes it (the old file is kept as

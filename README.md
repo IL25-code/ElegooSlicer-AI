@@ -10,7 +10,7 @@
 </p>
 
 ElegooSlicer AI is the official [ElegooSlicer](https://github.com/ELEGOO-3D/ElegooSlicer) 1.5.3.5 for
-Windows with an [MCP](https://modelcontextprotocol.io) server built in. AI apps such as Claude (Desktop
+Windows and macOS with an [MCP](https://modelcontextprotocol.io) server built in. AI apps such as Claude (Desktop
 and Code), Codex, Antigravity, Gemini CLI, Cursor and VS Code can import models, change settings, slice,
 look at previews, export G-code and send prints to Elegoo printers, the same way you do in the slicer
 window. It installs next to the official ElegooSlicer and does not change it.
@@ -49,12 +49,14 @@ window. It installs next to the official ElegooSlicer and does not change it.
   window (no answer in 120 seconds counts as No). Deleting a preset or setting custom G-code asks the
   same way. There are no pause or stop tools, and the AI only reads and writes files in your user folder.
 - **Local and private:** the connection is off until you turn it on, works only on this computer for
-  your Windows account, and needs a token. This build sends no crash reports to Elegoo.
-- **Installer with a "Connect AI apps" page** that adds the server to the AI apps it finds, and a
-  **Claude Desktop extension** (`.mcpb`, version 0.3.0).
+  your user account, and needs a token. This build sends no crash reports to Elegoo.
+- **Windows installer with a "Connect AI apps" page** that adds the server to the AI apps it finds, and a
+  **Claude Desktop extension** (`.mcpb`, version 0.3.1).
 - All of ElegooSlicer's languages, and its own logo.
 
 ## Installation
+
+### Windows
 
 You need Windows 10 or 11 (64-bit).
 
@@ -87,9 +89,39 @@ ElegooSlicer is not affected.
 Close the AI apps before you update or uninstall: while they run they keep `aislicer-mcp.exe` open.
 More: [user guide](docs/guide/README.md), [what the installer does](docs/guide/install.md).
 
+### macOS
+
+You need macOS 10.15 or newer.
+
+1. Get the disk image for your Mac (**Apple menu > About This Mac** shows the chip):
+   `ElegooSlicer_AI_Mac_arm64_V1.5.3.5.dmg` for Apple silicon (M1 and newer),
+   `ElegooSlicer_AI_Mac_x86_64_V1.5.3.5.dmg` for Intel. If the
+   [latest release](https://github.com/IL25-code/ElegooSlicer-AI/releases/latest) has none, build it:
+   [Build on macOS](#build-on-macos).
+2. Open it and drag **ElegooSlicer AI** to **Applications**.
+3. Open the app. It is not signed with an Apple certificate, so macOS blocks the first start. Click
+   **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. On
+   macOS 14 or older, right-click the app and choose **Open** instead.
+4. Turn on **AI agent connection (MCP)** in **Preferences > General > Features** and restart
+   ElegooSlicer AI.
+5. Connect your AI apps from the Terminal. For Claude Code:
+
+   ```bash
+   "/Applications/ElegooSlicer AI.app/Contents/MacOS/aislicer-mcp" --register claude-code
+   ```
+
+   Same options and app names as on Windows, except Claude Desktop: the `.mcpb` extension is for
+   Windows only, so [add the server to its config](docs/guide/mcp-connector.md#claude-desktop-on-a-mac).
+
+**Uninstall:** run the same command with `--unregister <app>` for each app you connected, then move
+**ElegooSlicer AI** to the Trash. Your settings in `~/Library/Application Support/ElegooSlicerAI` stay;
+delete that folder to remove them.
+
 ## Build from source
 
-### Requirements
+### Build on Windows
+
+You need:
 
 | What | Notes |
 |---|---|
@@ -103,13 +135,11 @@ More: [user guide](docs/guide/README.md), [what the installer does](docs/guide/i
 
 Measured on the PC this was built on (Ryzen 7 3700X, 8 cores, 32 GB RAM): the dependencies take about
 1.5 hours the first time and 11 GB in `depsuild`; the app with its tests about 40 minutes and 12 GB in
-`build`; the adapter 4 GB in `toolsislicer-mcp	arget`. Plan for 30 GB of free disk. The script caps
+`build`; the adapter 4 GB in `tools\aislicer-mcp\target`. Plan for 30 GB of free disk. The script caps
 the build at 4 compiler processes and one project at a time: the build peaked at about 14 GB of RAM.
 With less RAM run `MP=2 scripts/build_windows.sh`.
 
-### Build, test, package
-
-In Git Bash:
+To build, test and package, in Git Bash:
 
 ```bash
 git clone https://github.com/IL25-code/ElegooSlicer-AI.git
@@ -133,6 +163,23 @@ It prints the SHA-256 of both files.
 
 To try a build without touching your real settings, start it with its own data folder:
 `build\pkg\elegoo-ai-slicer.exe --datadir <empty folder>`.
+
+### Build on macOS
+
+You need a Mac with Xcode, [Rust](https://rustup.rs) and [Homebrew](https://brew.sh).
+
+```bash
+brew install cmake ninja gettext automake texinfo libtool pkgconf yasm nasm
+git clone https://github.com/IL25-code/ElegooSlicer-AI.git
+cd ElegooSlicer-AI
+scripts/build_macos.sh deps     # dependencies, first time only
+scripts/build_macos.sh app      # the app's disk image: build/<arch>/ElegooSlicer_AI_Mac_<arch>_V<version>.dmg
+scripts/build_macos.sh tests    # the C++ tests
+```
+
+Without a Mac: push to a branch named `macos-build` in your fork, and
+[GitHub Actions](.github/workflows/macos.yml) builds both disk images, starts the app and runs the
+tests. The images are under **Artifacts** on the run's page.
 
 ## Documentation
 

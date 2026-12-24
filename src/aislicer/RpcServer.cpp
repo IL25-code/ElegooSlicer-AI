@@ -41,6 +41,8 @@
 #include <cstring>
 #else
 #include <boost/asio/local/stream_protocol.hpp>
+#include <boost/filesystem/operations.hpp>
+#include <boost/filesystem/path.hpp>
 
 #include <sys/socket.h>
 #if defined(__linux__)
@@ -505,6 +507,8 @@ void RpcServer::Impl::prepare_socket_path()
     if (slash == std::string::npos || slash == 0)
         throw std::runtime_error("The MCP socket path \"" + path + "\" must be inside a directory of its own");
     const std::string dir = path.substr(0, slash);
+    error_code        parent_ec; // not needed: mkdir() below fails too, and says why
+    boost::filesystem::create_directories(boost::filesystem::path(dir).parent_path(), parent_ec);
     if (::mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST)
         throw std::runtime_error("Cannot create " + dir + ": " + std::strerror(errno));
     // Only the 0700 directory keeps other users away from the socket before chmod() below runs and

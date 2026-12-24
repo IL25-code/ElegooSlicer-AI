@@ -66,6 +66,7 @@ marker left (or fewer than at `--ref`, or conflict markers), or `GLCanvas3D::ren
 | `src/slic3r/GUI/Plater.hpp`, `src/slic3r/GUI/Plater.cpp` | public `background_process()`, `add_plate()` (the toolbar's Add plate), `rename_plate()` (as the object list renames); forward declaration of `BackgroundSlicingProcess` | Upstream Orca has them; the slice, export and plate tools use them |
 | `src/libslic3r/TriangleSelector.hpp`, `src/libslic3r/TriangleSelector.cpp` | `get_facets_strict` takes an optional `source` list (original facet of each triangle), as upstream Orca | `paint.stats` facet counts |
 | `tests/CMakeLists.txt` | `elegooslicer_copy_dlls` instead of `orcaslicer_copy_dlls` | ElegooSlicer's tests did not configure on Windows (`-DBUILD_TESTS=ON`) |
+| `tests/CMakeLists.txt` | the dependencies' `bin` added to `CMAKE_INSTALL_RPATH` on macOS | Test programs that link the GUI library did not start: Agora's frameworks are only inside the app |
 | `tests/libslic3r/test_placeholder_parser.cpp` | the `coFloatsOrPercents` scenario sets its two vector options with `set_key_value` | They are vectors in OrcaSlicer and single values in ElegooSlicer, so the test crashed on a null option |
 | `src/slic3r/GUI/Gizmos/GLGizmoCut.hpp` | declarations of `update_object_cut_id` and `synchronize_model_after_cut` and the `ObjectID.hpp` include | `model.cut` |
 | `src/slic3r/Utils/Moonraker.hpp` | `Moonraker::start_print` public | `printer.start_print` |

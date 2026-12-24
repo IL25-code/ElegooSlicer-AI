@@ -106,13 +106,11 @@ pack_app() {
 }
 
 run_tests() {
-  local dir
+  local failed=0
   cmake -S . -B "$OUT" -DBUILD_TESTS=ON
-  for dir in "$OUT"/tests/*/; do # the test programs look for Agora's frameworks where an app has them
-    ln -sfn "$DEPS/usr/local/bin" "${dir}Frameworks"
-  done
-  cmake --build "$OUT" --config Release --parallel "$JOBS" -- -k 0
-  ctest --test-dir "$OUT" -C Release --output-on-failure --no-tests=error
+  cmake --build "$OUT" --config Release --parallel "$JOBS" -- -k 0 || failed=1 # still run the tests that did build
+  ctest --test-dir "$OUT" -C Release --output-on-failure --no-tests=error || failed=1
+  return $failed
 }
 
 case $STEP in

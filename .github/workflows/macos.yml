@@ -152,7 +152,7 @@ jobs:
         if: failure()
         run: |
           # Reading a log needs a sign-in, reading annotations does not. GitHub shows 10 per step.
-          cat ./*.log | grep -vE 'Performing Test|^\*\*\* ' | grep -E -A6 'error:|CMake Error|Undefined symbols|^ld: |FAILED|Failed|\*\*\* ' | awk '!seen[$0]++' | head -250 > errors.txt || true
+          cat ./*.log | grep -vE 'Performing Test|^\*\*\* ' | grep -E -A6 'error:|CMake Error|Undefined symbols|^ld: |FAILED|Failed|\*\*\* ' | cut -c1-400 | awk '!seen[$0]++' | head -250 > errors.txt || true
           [ -s errors.txt ] || tail -n 60 ./*.log > errors.txt || true
           split -l 28 errors.txt part_
           for f in $(ls part_* | head -9); do

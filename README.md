@@ -169,7 +169,7 @@ To try a build without touching your real settings, start it with its own data f
 You need a Mac with Xcode, [Rust](https://rustup.rs) and [Homebrew](https://brew.sh).
 
 ```bash
-brew install cmake ninja gettext automake texinfo libtool pkgconf yasm nasm
+brew install ninja gettext automake texinfo libtool pkgconf yasm nasm
 git clone https://github.com/IL25-code/ElegooSlicer-AI.git
 cd ElegooSlicer-AI
 scripts/build_macos.sh deps     # dependencies, first time only

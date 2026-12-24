@@ -24,6 +24,7 @@ target_include_directories(test_common INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
 if (APPLE)
     target_link_libraries(test_common INTERFACE "-liconv -framework IOKit" "-framework CoreFoundation" -lc++)
+    target_link_libraries(test_common INTERFACE "-framework SystemConfiguration") # AISlicer: for libcurl, as in src/CMakeLists.txt
     list(APPEND CMAKE_INSTALL_RPATH "${CMAKE_PREFIX_PATH}/bin") # AISlicer: Agora's frameworks, which only the app has inside it
 endif()
 
